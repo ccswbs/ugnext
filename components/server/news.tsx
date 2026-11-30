@@ -1,5 +1,4 @@
-import { FullNewsArticle, getNewsArticle } from "@/data/drupal/news";
-import { notFound, redirect } from "next/navigation";
+import { NewsNode, type FullNewsArticle } from "@/data/drupal/news";
 import { Header } from "@/components/server/header";
 import React from "react";
 import { Layout, LayoutContent } from "@uoguelph/react-components/layout";
@@ -16,6 +15,7 @@ import { Link as UofGLink } from "@uoguelph/react-components/link";
 import { NewsTimeEstimate } from "@/components/client/news/news-time-estimate";
 import { ProcessedWidget } from "@/data/drupal/widgets";
 import { NewsShare } from "@/components/client/news/news-share";
+import { cacheTag } from "next/cache";
 
 function NewsBreadcrumbs({ article }: { article: FullNewsArticle }) {
   return (
@@ -134,16 +134,16 @@ function NewsShareAndReadInfo({ article }: { article: FullNewsArticle }) {
   );
 }
 
-export async function News({ id }: { id: string }) {
-  const article = await getNewsArticle(id);
+/**
+ * Renders a news article, including its header, breadcrumbs and footer.
+ *
+ * The rendered output is cached and tagged with the article's cache tags (e.g. `NodeNews-123`), so the data fetched by
+ * the components below it (menus, custom footer, widgets) is cached with the article.
+ */
+export async function News({ article }: { article: FullNewsArticle }) {
+  "use cache";
 
-  if (!article) {
-    notFound();
-  }
-
-  if (article.externallyLinked && article.externalLink && article.externalLink.url) {
-    redirect(article.externalLink.url);
-  }
+  cacheTag(...NewsNode.getCacheTags(article));
 
   const tags: string[] = [];
   const units: string[] = [];

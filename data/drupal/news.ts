@@ -1,10 +1,11 @@
 import { gql } from "@/lib/graphql";
-import { getClient, handleGraphQLError, query } from "@/lib/apollo";
+import { getClient, handleGraphQLError } from "@/lib/apollo";
 import { showUnpublishedContent } from "@/lib/show-unpublished-content";
-import type { NewsFragment, NewsWithoutContentFragment, NewsPathsQueryVariables } from "@/lib/graphql/types";
+import type { NewsFragment, NewsWithoutContentFragment } from "@/lib/graphql/types";
 import { ProcessedWidget, WidgetProcessor } from "@/data/drupal/widgets";
-import { cache } from "react";
-import { ProcessedBasicPage } from "@/data/drupal/basic-page";
+import { cacheLife, cacheTag } from "next/cache";
+import { getEntityCacheTag } from "@/lib/cache-tags";
+import { ContentNode, type ContentNodeClass } from "@/data/drupal/nodes/content-node";
 
 export const NEWS_WITHOUT_CONTENT = gql(/* gql */ `
   fragment NewsWithoutContent on NodeNews {
@@ -82,6 +83,10 @@ export const NEWS_FRAGMENT = gql(/* gql */ `
       ...Tag
     }
     doNotDisplayImage
+    metatag {
+      __typename
+      ...MetaProperty
+    }
     widgets {
       __typename
       ...GeneralText
@@ -155,52 +160,11 @@ export type FullNewsArticle = Omit<NewsFragment, "widgets"> & {
     title: string;
   };
   widgets: ProcessedWidget[];
+  /** Cache tags for other content the article's widgets show. */
+  relatedCacheTags: string[];
 };
 
-export async function getNewsArticle(id: string) {
-  const showUnpublished = await showUnpublishedContent();
-  const client = getClient();
-
-  const { data, error } = await client.query({
-    query: gql(/* gql */ `
-      query GetNewsArticle($id: ID = "", $revision: ID = "current") {
-        nodeNews(id: $id, revision: $revision) {
-          ...News
-        }
-      }
-    `),
-    variables: {
-      id: id,
-      revision: showUnpublished ? "latest" : "current",
-    },
-  });
-
-  if (error) {
-    console.error(`GraphQL Error: failed to retrieve content for news article ${id}:\n\t${error}\n`);
-    return null;
-  }
-
-  if (!data?.nodeNews) {
-    return null;
-  }
-
-  if (!data.nodeNews.status && !showUnpublished) {
-    return null;
-  }
-
-  const { unitHome, newsHome, directory } = getNewsBreadcrumb(data.nodeNews);
-  const processor = new WidgetProcessor();
-
-  return {
-    ...(data.nodeNews as NewsFragment),
-    unitHome: unitHome,
-    newsHome: newsHome,
-    directory: directory,
-    widgets: await processor.processWidgets(data.nodeNews.widgets ?? []),
-  } as FullNewsArticle;
-}
-
-export const VALID_PAGE_SIZES = [5, 10, 20, 25, 50];
+export const NEWS_PAGE_SIZES = [5, 10, 20, 25, 50];
 
 export type NewsSearchOptions = {
   query?: string;
@@ -211,11 +175,222 @@ export type NewsSearchOptions = {
   tags?: string[];
 };
 
-export async function getFilteredNews(options: NewsSearchOptions) {
+/**
+ * Sorts and removes duplicates so equivalent filters share one cache entry.
+ */
+function normalizeFilter(ids?: string[]) {
+  return [...new Set(ids ?? [])].sort();
+}
+
+/**
+ * News articles (`NodeNews`).
+ */
+export class NewsNode extends ContentNode {
+  static readonly typename = "NodeNews";
+
+  /**
+   * Fetches and processes a news article by its node id, without caching. In draft mode, fetches the latest revision
+   * and includes unpublished articles.
+   */
+  static async load(id: string): Promise<FullNewsArticle | null> {
+    const showUnpublished = await showUnpublishedContent();
+    const client = getClient();
+
+    const { data, error } = await client.query({
+      query: gql(/* gql */ `
+        query GetNewsArticle($id: ID = "", $revision: ID = "current") {
+          nodeNews(id: $id, revision: $revision) {
+            ...News
+          }
+        }
+      `),
+      variables: {
+        id: id,
+        revision: showUnpublished ? "latest" : "current",
+      },
+    });
+
+    if (error) {
+      console.error(`GraphQL Error: failed to retrieve content for news article ${id}:\n\t${error}\n`);
+      return null;
+    }
+
+    if (!data?.nodeNews) {
+      return null;
+    }
+
+    if (!data.nodeNews.status && !showUnpublished) {
+      return null;
+    }
+
+    const { unitHome, newsHome, directory } = getNewsBreadcrumb(data.nodeNews);
+    const processor = new WidgetProcessor();
+
+    return {
+      ...(data.nodeNews as NewsFragment),
+      unitHome: unitHome,
+      newsHome: newsHome,
+      directory: directory,
+      widgets: await processor.processWidgets(data.nodeNews.widgets ?? []),
+      relatedCacheTags: [...processor.cacheTags],
+    } as FullNewsArticle;
+  }
+
+  /**
+   * Cached `load`, tagged with the article's cache tags (e.g. `NodeNews-123`). In draft mode the cache is bypassed.
+   */
+  static async fetch(id: string): Promise<FullNewsArticle | null> {
+    "use cache";
+
+    const article = await NewsNode.load(id);
+
+    if (!article) {
+      // Covers missing articles, unpublished articles and Drupal errors. Keep these briefly so an article that is
+      // published or recovers shows up soon, even without a revalidation.
+      cacheTag(getEntityCacheTag(NewsNode.typename, id));
+      cacheLife("minutes");
+      return null;
+    }
+
+    cacheTag(...NewsNode.getCacheTags(article));
+    return article;
+  }
+
+  /**
+   * The article's own tag (e.g. `NodeNews-123`), plus tags for other content its widgets show.
+   */
+  static getCacheTags(article: FullNewsArticle) {
+    return [getEntityCacheTag(article.__typename, article.id), ...article.relatedCacheTags];
+  }
+
+  /**
+   * The article's own tag, the `NodeNews` list tag, and the tags of its units, categories and tags, so searches
+   * filtered by any of them are refreshed.
+   */
+  static getRevalidationTags(article: FullNewsArticle) {
+    return [
+      getEntityCacheTag(article.__typename, article.id),
+      NewsNode.typename,
+      ...ContentNode.termTags([...article.unit, ...(article.category ?? []), ...(article.tags ?? [])]),
+    ];
+  }
+
+  static getMetadata(article: FullNewsArticle) {
+    return ContentNode.buildMetadata({ title: article.title, metatags: article.metatag });
+  }
+
+  /**
+   * Paths of every published news article, cached for hours and tagged `NodeNews`.
+   */
+  static async getAllPaths() {
+    "use cache";
+    cacheLife("hours");
+    cacheTag(NewsNode.typename);
+
+    const client = getClient();
+    const pathQuery = gql(/* gql */ `
+      query NewsPaths($cursor: Cursor) {
+        nodeNewsItems(after: $cursor, first: 100) {
+          nodes {
+            __typename
+            id
+            status
+            path
+          }
+          pageInfo {
+            hasNextPage
+            endCursor
+          }
+        }
+      }
+    `);
+
+    return ContentNode.collectPaths(async (cursor) => {
+      const { data, error } = await client.query({ query: pathQuery, variables: { cursor } });
+
+      if (error) {
+        handleGraphQLError(error);
+      }
+
+      return data?.nodeNewsItems ?? null;
+    });
+  }
+
+  /**
+   * Searches news articles, filtered by units, categories and tags.
+   *
+   * Results are cached and tagged so they refresh when matching articles change:
+   * - Each unit, category and tag in the filter (e.g. `TermNewsCategory-12`), which an article's revalidation tags
+   *   include, so a new or changed article refreshes every search filtered by one of its terms.
+   * - Each article in the results (e.g. `NodeNews-123`), so edits to a listed article show up.
+   * - `NodeNews` when there are no term filters, since any article could appear in those results.
+   */
+  static async search(options: NewsSearchOptions) {
+    return searchNews({
+      query: options.query?.trim() ?? "",
+      page: options.page ?? 0,
+      pageSize: options.pageSize ?? 20,
+      units: normalizeFilter(options.units),
+      categories: normalizeFilter(options.categories),
+      tags: normalizeFilter(options.tags),
+    });
+  }
+
+  /**
+   * Every news category, sorted by title.
+   */
+  static async getCategories() {
+    const client = getClient();
+
+    const { data, error } = await client.query({
+      query: gql(/* gql */ `
+        query GetAllNewsCategories {
+          termNewsCategories(first: 100, sortKey: TITLE) {
+            nodes {
+              ...NewsCategory
+            }
+          }
+        }
+      `),
+    });
+
+    if (error) {
+      console.error(`GraphQL Error: failed to retrieve news categories:\n\t${error}\n`);
+      return [];
+    }
+
+    if (!data) {
+      return [];
+    }
+
+    if (!data.termNewsCategories) {
+      return [];
+    }
+
+    return data.termNewsCategories.nodes;
+  }
+}
+
+NewsNode satisfies ContentNodeClass<FullNewsArticle>;
+
+/**
+ * Cached search behind `NewsNode.search`. Kept outside the class so it isn't called with un-normalized filters.
+ */
+async function searchNews(options: NewsSearchOptions) {
+  "use cache";
+
   const { query, page = 0, pageSize = 20, units, categories, tags } = options;
 
-  if (!VALID_PAGE_SIZES.includes(pageSize)) {
-    console.error(`Invalid page size: ${pageSize}. Valid page sizes are: ${VALID_PAGE_SIZES.join(", ")}`);
+  const termTags = [
+    ...(units ?? []).map((id) => getEntityCacheTag("TermUnit", id)),
+    ...(categories ?? []).map((id) => getEntityCacheTag("TermNewsCategory", id)),
+    ...(tags ?? []).map((id) => getEntityCacheTag("TermTag", id)),
+  ];
+
+  cacheTag(...(termTags.length > 0 ? termTags : [NewsNode.typename]));
+
+  if (!NEWS_PAGE_SIZES.includes(pageSize)) {
+    console.error(`Invalid page size: ${pageSize}. Valid page sizes are: ${NEWS_PAGE_SIZES.join(", ")}`);
 
     return {
       results: [],
@@ -266,6 +441,8 @@ export async function getFilteredNews(options: NewsSearchOptions) {
 
   if (error || !data || !data.newsSearch) {
     console.error(`GraphQL Error: failed to retrieve news articles:\n\t${error}\n`);
+    // Keep failed lookups only briefly so a Drupal outage doesn't leave empty results cached.
+    cacheLife("seconds");
     return {
       results: [],
       totalPages: 0,
@@ -310,97 +487,13 @@ export async function getFilteredNews(options: NewsSearchOptions) {
     );
   }
 
+  if (results.length > 0) {
+    cacheTag(...results.map((result) => getEntityCacheTag(result.__typename, result.id)));
+  }
+
   return {
     results: results,
     totalPages: Math.ceil(data.newsSearch.pageInfo.total / options.pageSize),
     total: data.newsSearch.pageInfo.total,
   };
 }
-
-export async function getAllNewsCategories() {
-  const client = getClient();
-
-  const { data, error } = await client.query({
-    query: gql(/* gql */ `
-      query GetAllNewsCategories {
-        termNewsCategories(first: 100, sortKey: TITLE) {
-          nodes {
-            ...NewsCategory
-          }
-        }
-      }
-    `),
-  });
-
-  if (error) {
-    console.error(`GraphQL Error: failed to retrieve news categories:\n\t${error}\n`);
-    return [];
-  }
-
-  if (!data) {
-    return [];
-  }
-
-  if (!data.termNewsCategories) {
-    return [];
-  }
-
-  return data.termNewsCategories.nodes;
-}
-async function getAllNewsArticlePathsUncached() {
-  const client = getClient();
-
-  const pathQuery = gql(/* gql */ `
-    query NewsPaths($cursor: Cursor) {
-      nodeNewsItems(after: $cursor, first: 100) {
-        nodes {
-          __typename
-          id
-          status
-          path
-        }
-        pageInfo {
-          hasNextPage
-          endCursor
-        }
-      }
-    }
-  `);
-
-  let cursor: string | null = "";
-  let hasNextPage = true;
-  const paths: string[] = [];
-
-  while (hasNextPage) {
-    const variables: NewsPathsQueryVariables = { cursor };
-    const { data, error } = await client.query({
-      query: pathQuery,
-      variables,
-    });
-
-    if (error) {
-      handleGraphQLError(error);
-    }
-
-    if (!data) {
-      return paths;
-    }
-
-    if (!data.nodeNewsItems.nodes.length) {
-      return paths;
-    }
-
-    const currentPaths = data.nodeNewsItems.nodes
-      .filter((page) => page.status)
-      .map((page) => page.path)
-      .filter((path) => typeof path === "string");
-
-    paths.push(...currentPaths);
-
-    cursor = data.nodeNewsItems.pageInfo.endCursor;
-    hasNextPage = data.nodeNewsItems.pageInfo.hasNextPage;
-  }
-
-  return paths;
-}
-export const getAllNewsArticlePaths = cache(getAllNewsArticlePathsUncached);

@@ -71,6 +71,8 @@ export const BASIC_PAGE_FRAGMENT = gql(/* gql */ `
 export type ProcessedBasicPage = Omit<BasicPageFragment, "widgets" | "heroWidgets"> & {
   heroWidgets: ProcessedWidget[];
   widgets: ProcessedWidget[];
+  /** Cache tags for other content the page's widgets show, e.g. featured news articles. */
+  relatedCacheTags: string[];
 };
 
 /**
@@ -121,6 +123,7 @@ export class BasicPageNode extends ContentNode {
       ...data.nodePage,
       heroWidgets: processedHeroWidgets,
       widgets: processedWidgets,
+      relatedCacheTags: [...processor.cacheTags],
     };
   }
 
@@ -145,17 +148,19 @@ export class BasicPageNode extends ContentNode {
   }
 
   /**
-   * The page's own tag, e.g. `NodePage-123`.
+   * The page's own tag (e.g. `NodePage-123`), plus tags for other content its widgets show (e.g. `NodeNews-456` for a
+   * featured article), so the page refreshes when that content changes.
    */
   static getCacheTags(page: ProcessedBasicPage) {
-    return [getEntityCacheTag(page.__typename, page.id)];
+    return [getEntityCacheTag(page.__typename, page.id), ...page.relatedCacheTags];
   }
 
   /**
-   * The page's own tag and the `NodePage` list tag.
+   * The page's own tag and the `NodePage` list tag. Related content tags are left out: a change to this page doesn't
+   * affect the content it features.
    */
   static getRevalidationTags(page: ProcessedBasicPage) {
-    return [...BasicPageNode.getCacheTags(page), BasicPageNode.typename];
+    return [getEntityCacheTag(page.__typename, page.id), BasicPageNode.typename];
   }
 
   static getMetadata(page: ProcessedBasicPage) {

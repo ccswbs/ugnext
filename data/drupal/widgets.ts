@@ -28,7 +28,8 @@ import {
   TestimonialSliderFragment,
 } from "@/lib/graphql/types";
 import { getTestimonialByTag } from "@/data/drupal/testimonial";
-import { getFilteredNews } from "@/data/drupal/news";
+import { NewsNode } from "@/data/drupal/news";
+import { getEntityCacheTag } from "@/lib/cache-tags";
 import { GraduateProgramVariant } from "@/lib/types/graduate-program-variant";
 import { parseGraduateProgramVariant } from "@/data/drupal/graduate-program";
 
@@ -629,6 +630,12 @@ export class WidgetProcessor {
   public excludeNewsArticles: Set<string>;
   private readonly draft: boolean;
 
+  /**
+   * Cache tags for the other content the processed widgets show, e.g. `NodeNews-123` for a featured article.
+   * The node that owns the widgets adds these to its cache entry, so it refreshes when that content changes.
+   */
+  public readonly cacheTags = new Set<string>();
+
   constructor(draft: boolean = false) {
     this.excludeNewsArticles = new Set();
     this.draft = draft;
@@ -652,13 +659,27 @@ export class WidgetProcessor {
 
       allArticles.push(article);
       this.excludeNewsArticles.add(article.id);
+      this.cacheTags.add(getEntityCacheTag(NewsNode.typename, article.id));
+    }
+
+    // When the widget fills up from a search, a new article matching its filters could change what it shows.
+    if (articlesNeeded > 0 && allArticles.length < data.count) {
+      const filterTags = [
+        ...units.map((id) => getEntityCacheTag("TermUnit", id)),
+        ...categories.map((id) => getEntityCacheTag("TermNewsCategory", id)),
+        ...tags.map((id) => getEntityCacheTag("TermTag", id)),
+      ];
+
+      for (const tag of filterTags.length > 0 ? filterTags : [NewsNode.typename]) {
+        this.cacheTags.add(tag);
+      }
     }
 
     let page = 0;
     let totalPages = 1;
 
     while (articlesNeeded > 0 && allArticles.length < data.count && page < totalPages) {
-      const extra = await getFilteredNews({
+      const extra = await NewsNode.search({
         page: page,
         pageSize: 10,
         units,
@@ -677,6 +698,7 @@ export class WidgetProcessor {
 
         allArticles.push(article);
         this.excludeNewsArticles.add(article.id);
+        this.cacheTags.add(getEntityCacheTag(NewsNode.typename, article.id));
         articlesNeeded--;
       }
 

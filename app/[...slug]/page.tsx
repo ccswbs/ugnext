@@ -5,6 +5,7 @@ import { Profile } from "@/components/server/profile";
 import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { BasicPageNode } from "@/data/drupal/basic-page";
 import { getContentNode } from "@/data/drupal/nodes";
+import { NewsNode } from "@/data/drupal/news";
 import { News } from "@/components/server/news";
 import { Suspense } from "react";
 import Loading from "@/app/loading";
@@ -129,8 +130,19 @@ async function PageContent({ params }: Props) {
     case "NodeArticle":
       permanentRedirect(`/ovc/news/node/${route.entity.id}`);
       break;
-    case "NodeNews":
-      return <News id={route.entity.id} />;
+    case "NodeNews": {
+      const article = await NewsNode.fetch(route.entity.id);
+
+      if (!article) {
+        notFound();
+      }
+
+      if (article.externallyLinked && article.externalLink?.url) {
+        redirect(article.externalLink.url);
+      }
+
+      return <News article={article} />;
+    }
     case "NodeProfile":
       return <Profile id={route.entity.uuid} />;
     case "NodeUndergraduateProgram":

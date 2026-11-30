@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getFilteredNews } from "@/data/drupal/news";
+import { NewsNode } from "@/data/drupal/news";
 
 export async function GET(request: NextRequest) {
   const params = new URL(request.url).searchParams;
@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
     .filter(Boolean);
 
   try {
-    const data = await getFilteredNews({
+    const data = await NewsNode.search({
       page,
       pageSize,
       units,
