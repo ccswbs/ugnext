@@ -28,8 +28,14 @@ export interface ContentNodeClass<TData extends ContentNodeData> {
   /** Cached `load`, tagged with `getCacheTags`. Use this when rendering. */
   fetch(id: string): Promise<TData | null>;
 
-  /** The cache tags for this node's entries: its own tag, plus any terms that lists of this type filter by. */
+  /** The cache tags this node's own cache entries carry, e.g. `NodeNews-123`. */
   getCacheTags(data: TData): string[];
+
+  /**
+   * The tags to revalidate when Drupal reports this node changed: its own tags, its type's list tag, and the tags of
+   * any terms that lists of this type filter by.
+   */
+  getRevalidationTags(data: TData): string[];
 
   /** Page metadata for this node. */
   getMetadata(data: TData): Metadata;

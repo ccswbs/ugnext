@@ -145,10 +145,17 @@ export class BasicPageNode extends ContentNode {
   }
 
   /**
-   * The page's own tag, e.g. `NodePage-123`. No lists filter basic pages by term yet, so no term tags.
+   * The page's own tag, e.g. `NodePage-123`.
    */
   static getCacheTags(page: ProcessedBasicPage) {
     return [getEntityCacheTag(page.__typename, page.id)];
+  }
+
+  /**
+   * The page's own tag and the `NodePage` list tag.
+   */
+  static getRevalidationTags(page: ProcessedBasicPage) {
+    return [...BasicPageNode.getCacheTags(page), BasicPageNode.typename];
   }
 
   static getMetadata(page: ProcessedBasicPage) {
