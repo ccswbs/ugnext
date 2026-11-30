@@ -3,8 +3,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { draftMode } from "next/headers";
 import { getRoute } from "@/data/drupal/route";
 
-export const dynamic = "force-dynamic";
-
 async function revalidate(paths: string[] = [], tags: string[] = []) {
   for (const path of paths) {
     const route = await getRoute(path);
