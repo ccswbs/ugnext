@@ -1,5 +1,27 @@
 import type { Metadata } from "next";
 import { getEntityCacheTag } from "@/lib/cache-tags";
+import { gql } from "@/lib/graphql";
+
+/**
+ * Drupal metatag fields, spread into each node type's fragment for `getMetadata`.
+ */
+export const METATAGS_PROPERTY_FRAGMENT = gql(/* gql */ `
+  fragment MetaProperty on MetaTagProperty {
+    __typename
+    attributes {
+      property
+      content
+    }
+  }
+`);
+
+/**
+ * One breadcrumb link. A breadcrumb without a url is shown as plain text.
+ */
+export type Breadcrumb = {
+  title: string;
+  url?: string | null;
+};
 
 /**
  * Fields every content node's data has.
@@ -32,10 +54,16 @@ export interface ContentNodeClass<TData extends ContentNodeData> {
   getCacheTags(data: TData): string[];
 
   /**
-   * The tags to revalidate when Drupal reports this node changed: its own tags, its type's list tag, and the tags of
-   * any terms that lists of this type filter by.
+   * The tags to revalidate when Drupal reports the node with this id changed: its own tag, its type's list tag, and
+   * the tags of any terms that lists of this type filter by.
+   *
+   * Uncached, so it sees the node's current terms. Types with terms run a small query for just those, rather than a
+   * full `load`.
    */
-  getRevalidationTags(data: TData): string[];
+  getRevalidationTags(id: string): Promise<string[]>;
+
+  /** The node's breadcrumbs, not including the home link. Types without breadcrumbs return an empty list. */
+  getBreadcrumbs(data: TData): Promise<Breadcrumb[]>;
 
   /** Page metadata for this node. */
   getMetadata(data: TData): Metadata;
@@ -105,6 +133,28 @@ export abstract class ContentNode {
     }
 
     return metadata;
+  }
+
+  /**
+   * Default for types without breadcrumbs. Subclasses with breadcrumbs override it.
+   */
+  static async getBreadcrumbs(_data: unknown): Promise<Breadcrumb[]> {
+    return [];
+  }
+
+  /**
+   * Cache tag for the primary navigation a node belongs to (e.g. `TermPrimaryNavigation-5`), so revalidating the
+   * primary navigation refreshes every node that uses it. Empty if the node has none.
+   */
+  static primaryNavigationTags(primaryNavigation?: { __typename: string; id: string } | null) {
+    return primaryNavigation ? [getEntityCacheTag(primaryNavigation.__typename, primaryNavigation.id)] : [];
+  }
+
+  /**
+   * The revalidation tags every node has: its own tag (e.g. `NodeNews-123`) and its type's list tag (e.g. `NodeNews`).
+   */
+  static baseRevalidationTags(typename: string, id: string) {
+    return [getEntityCacheTag(typename, id), typename];
   }
 
   /**

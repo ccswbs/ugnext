@@ -2,8 +2,11 @@ import { gql } from "@/lib/graphql";
 import { showUnpublishedContent } from "@/lib/show-unpublished-content";
 import { getClient, handleGraphQLError } from "@/lib/apollo";
 import type { FullProfile } from "@/lib/types";
-import type { PartialProfileFragment, ProfileTypeFragment, ProfilePagePathsQueryVariables } from "@/lib/graphql/types";
-import { cache } from "react";
+import type { PartialProfileFragment, ProfileFragment, ProfileTypeFragment } from "@/lib/graphql/types";
+import { cacheLife, cacheTag } from "next/cache";
+import { getEntityCacheTag } from "@/lib/cache-tags";
+import { ContentNode, type Breadcrumb, type ContentNodeClass } from "@/data/drupal/nodes/content-node";
+import { getRouteBreadcrumbs } from "@/data/drupal/route";
 
 // GraphQL Response Types
 interface PageInfo {
@@ -90,41 +93,6 @@ export const PROFILE_FRAGMENT = gql(/* gql */ `
   }
 `);
 
-export async function getProfileContent(id: string) {
-  const showUnpublished = await showUnpublishedContent();
-  const client = getClient();
-
-  const { data, error } = await client.query({
-    query: gql(/* gql */ `
-      query ProfileContent($id: ID!, $revision: ID = "current") {
-        nodeProfile(id: $id, revision: $revision) {
-          ...Profile
-        }
-      }
-    `),
-    variables: {
-      id: id,
-      revision: showUnpublished ? "latest" : "current",
-    },
-  });
-
-  if (error) {
-    handleGraphQLError(error);
-  }
-
-  if (!(data as any)?.nodeProfile) {
-    return null;
-  }
-
-  if ((data as any).nodeProfile.status === false && !showUnpublished) {
-    return null;
-  }
-
-  return {
-    ...(data as any).nodeProfile,
-  };
-}
-
 export async function getProfileTypes() {
   const client = getClient();
   const { data } = await client.query({
@@ -163,8 +131,7 @@ export async function getProfileTypeIdByName(profileTypeName: string): Promise<s
   }
 }
 
-// NEW STUFF
-export const VALID_PAGE_SIZES = [5, 10, 20, 25, 50];
+export const PROFILE_PAGE_SIZES = [5, 10, 20, 25, 50];
 
 export type ProfileSearchOptions = {
   /* The results of the search are paginated, so we specify which page to fetch. */
@@ -207,27 +174,309 @@ export const PARTIAL_PROFILE_FRAGMENT = gql(/* gql */ `
 
 export type PartialProfileData = NonNullable<PartialProfileFragment>;
 
-export async function getFilteredProfiles(options: ProfileSearchOptions) {
+export type ProfileType = NonNullable<ProfileTypeFragment>;
+
+export type Unit = {
+  __typename: "TermUnit";
+  id: string;
+  acronym: string;
+  name: string;
+  parent?: { name: string; acronym?: string } | null;
+};
+
+export async function getAllUnits(): Promise<Unit[]> {
+  try {
+    const client = getClient();
+
+    const { data } = await client.query({
+      query: gql(/* GraphQL */ `
+        query GetAllUnits {
+          termUnits(first: 100) {
+            edges {
+              node {
+                ...Unit
+              }
+            }
+          }
+        }
+      `) as any,
+    });
+
+    if ((data as any)?.termUnits?.edges) {
+      const units = (data as any).termUnits.edges.map((edge: any) => edge.node) as Unit[];
+
+      // Sort units alphabetically by name
+      return units.sort((a, b) => a.name.localeCompare(b.name));
+    }
+
+    console.warn("No units found in termUnits query");
+    return [];
+  } catch (error) {
+    console.error("Error fetching units:", error);
+    return [];
+  }
+}
+
+/**
+ * Sorts and removes duplicates so equivalent filters share one cache entry.
+ */
+function normalizeFilter(ids: string[]) {
+  return [...new Set(ids)].sort();
+}
+
+/**
+ * Profiles (`NodeProfile`).
+ */
+export class ProfileNode extends ContentNode {
+  static readonly typename = "NodeProfile";
+
+  /**
+   * Fetches a profile by its node id, without caching. In draft mode, fetches the latest revision and includes
+   * unpublished profiles.
+   */
+  static async load(id: string): Promise<ProfileFragment | null> {
+    const showUnpublished = await showUnpublishedContent();
+    const client = getClient();
+
+    const { data, error } = await client.query({
+      query: gql(/* gql */ `
+        query ProfileContent($id: ID!, $revision: ID = "current") {
+          nodeProfile(id: $id, revision: $revision) {
+            ...Profile
+          }
+        }
+      `),
+      variables: {
+        id: id,
+        revision: showUnpublished ? "latest" : "current",
+      },
+    });
+
+    if (error) {
+      handleGraphQLError(error);
+    }
+
+    if (!data?.nodeProfile) {
+      return null;
+    }
+
+    if (!data.nodeProfile.status && !showUnpublished) {
+      return null;
+    }
+
+    return data.nodeProfile;
+  }
+
+  /**
+   * Cached `load`, tagged with the profile's cache tags (e.g. `NodeProfile-123`). In draft mode the cache is bypassed.
+   */
+  static async fetch(id: string): Promise<ProfileFragment | null> {
+    "use cache";
+
+    const profile = await ProfileNode.load(id);
+
+    if (!profile) {
+      // Covers missing and unpublished profiles. Keep these briefly so a profile that is published shows up soon,
+      // even without a revalidation.
+      cacheTag(getEntityCacheTag(ProfileNode.typename, id));
+      cacheLife("minutes");
+      return null;
+    }
+
+    cacheTag(...ProfileNode.getCacheTags(profile));
+    return profile;
+  }
+
+  /**
+   * The profile's own tag, e.g. `NodeProfile-123`.
+   */
+  static getCacheTags(profile: ProfileFragment) {
+    return [
+      getEntityCacheTag(profile.__typename, profile.id),
+      ...ContentNode.primaryNavigationTags(profile.primaryNavigation),
+    ];
+  }
+
+  /**
+   * Menu-based breadcrumbs for the profile.
+   */
+  static async getBreadcrumbs(profile: ProfileFragment): Promise<Breadcrumb[]> {
+    if (!profile.path) {
+      return [];
+    }
+
+    const breadcrumbs = await getRouteBreadcrumbs(profile.path, undefined);
+    return (breadcrumbs ?? []).map((breadcrumb) => ({ title: breadcrumb.title ?? "", url: breadcrumb.url }));
+  }
+
+  /**
+   * The profile's own tag, the `NodeProfile` list tag, and the tags of its current units and types, so profile
+   * searches filtered by any of them are refreshed. Queries only the terms.
+   */
+  static async getRevalidationTags(id: string) {
+    const tags = ContentNode.baseRevalidationTags(ProfileNode.typename, id);
+    const { data, error } = await getClient().query({
+      query: gql(/* gql */ `
+        query ProfileRevalidationTerms($id: ID!) {
+          nodeProfile(id: $id) {
+            profileUnit {
+              __typename
+              id
+            }
+            profileType {
+              __typename
+              id
+            }
+          }
+        }
+      `),
+      variables: { id },
+    });
+
+    if (error) {
+      console.error(`GraphQL Error: failed to retrieve terms for profile ${id}:\n\t${error}\n`);
+    }
+
+    if (!data?.nodeProfile) {
+      return tags;
+    }
+
+    const { profileUnit, profileType } = data.nodeProfile;
+    return [...tags, ...ContentNode.termTags([...(profileUnit ?? []), ...(profileType ?? [])])];
+  }
+
+  static getMetadata(profile: ProfileFragment) {
+    return ContentNode.buildMetadata({ title: profile.title });
+  }
+
+  /**
+   * Paths of every published profile, cached for hours and tagged `NodeProfile`.
+   */
+  static async getAllPaths() {
+    "use cache";
+    cacheLife("hours");
+    cacheTag(ProfileNode.typename);
+
+    const client = getClient();
+    const pathQuery = gql(/* gql */ `
+      query ProfilePagePaths($cursor: Cursor) {
+        nodeProfiles(after: $cursor, first: 100) {
+          nodes {
+            __typename
+            id
+            status
+            path
+          }
+          pageInfo {
+            hasNextPage
+            endCursor
+          }
+        }
+      }
+    `);
+
+    return ContentNode.collectPaths(async (cursor) => {
+      const { data, error } = await client.query({ query: pathQuery, variables: { cursor } });
+
+      if (error) {
+        handleGraphQLError(error);
+      }
+
+      return data?.nodeProfiles ?? null;
+    });
+  }
+
+  /**
+   * Searches profiles by name, research area, unit, type and whether they accept graduate students.
+   * Throws if the options are invalid.
+   *
+   * Results are cached and tagged so they refresh when matching profiles change:
+   * - Each unit and type in the filter (e.g. `TermUnit-12`, `TermProfileType-3`), which a profile's revalidation tags
+   *   include.
+   * - Each profile in the results (e.g. `NodeProfile-123`), so edits to a listed profile show up.
+   * - `NodeProfile` when there are no unit or type filters, since any profile could appear in those results.
+   */
+  static async search(options: ProfileSearchOptions) {
+    const { page, pageSize, queryByName, queryByResearchArea } = options;
+
+    // Validate filter options
+    if (isNaN(page) || page < 0) {
+      throw new Error("Page must be a positive integer.");
+    }
+
+    if (!PROFILE_PAGE_SIZES.includes(pageSize)) {
+      throw new Error(`Invalid page size: ${pageSize}. Valid page sizes are: ${PROFILE_PAGE_SIZES.join(", ")}`);
+    }
+
+    if (queryByName.length > 128) {
+      throw new Error("queryByName must not be longer than 128 characters.");
+    }
+
+    if (queryByResearchArea.length > 128) {
+      throw new Error("queryByResearchArea must not be longer than 128 characters.");
+    }
+
+    return searchProfiles({
+      ...options,
+      queryByName: queryByName.trim(),
+      queryByResearchArea: queryByResearchArea.trim(),
+      units: normalizeFilter(options.units),
+      types: normalizeFilter(options.types),
+    });
+  }
+
+  /**
+   * The first four profile types, by weight.
+   */
+  static async getTypes() {
+    const client = getClient();
+    const { data, error } = await client.query({
+      query: gql(/* gql */ `
+        query AllProfileTypes {
+          termProfileTypes(first: 4, sortKey: WEIGHT) {
+            nodes {
+              ...ProfileType
+            }
+          }
+        }
+      `),
+    });
+
+    if (error) {
+      handleGraphQLError(error);
+    }
+
+    if (!data) {
+      return [];
+    }
+
+    if (!data.termProfileTypes) {
+      return [];
+    }
+
+    return data.termProfileTypes.nodes as ProfileType[];
+  }
+}
+
+ProfileNode satisfies ContentNodeClass<ProfileFragment>;
+
+/**
+ * Cached search behind `ProfileNode.search`. Only call it with validated, normalized options: the cache key comes
+ * from the arguments as passed, so un-normalized filters would create duplicate entries.
+ */
+async function searchProfiles(options: ProfileSearchOptions) {
+  "use cache";
+
   const showUnpublished = await showUnpublishedContent();
   const client = getClient();
   const { page, pageSize, queryByName, queryByResearchArea, units, types, isAcceptingGraduateStudents } = options;
 
-  // Validate filter options
-  if (isNaN(page) || page < 0) {
-    throw new Error("Page must be a positive integer.");
-  }
+  const termTags = [
+    ...units.map((id) => getEntityCacheTag("TermUnit", id)),
+    ...types.map((id) => getEntityCacheTag("TermProfileType", id)),
+  ];
 
-  if (!VALID_PAGE_SIZES.includes(pageSize)) {
-    throw new Error(`Invalid page size: ${pageSize}. Valid page sizes are: ${VALID_PAGE_SIZES.join(", ")}`);
-  }
-
-  if (queryByName.length > 128) {
-    throw new Error("queryByName must not be longer than 128 characters.");
-  }
-
-  if (queryByResearchArea.length > 128) {
-    throw new Error("queryByResearchArea must not be longer than 128 characters.");
-  }
+  cacheTag(...(termTags.length > 0 ? termTags : [ProfileNode.typename]));
 
   const { data, error } = await client.query({
     query: gql(/* gql */ `
@@ -321,140 +570,13 @@ export async function getFilteredProfiles(options: ProfileSearchOptions) {
     );
   }
 
+  if (results.length > 0) {
+    cacheTag(...results.map((result) => getEntityCacheTag(result.__typename, result.id)));
+  }
+
   return {
     results: results,
     totalPages: Math.ceil(data.profileSearch.pageInfo.total / options.pageSize),
     total: data.profileSearch.pageInfo.total,
   };
 }
-
-export type ProfileType = NonNullable<ProfileTypeFragment>;
-
-export async function getAllTypes() {
-  const client = getClient();
-  const { data, error } = await client.query({
-    query: gql(/* gql */ `
-      query AllProfileTypes {
-        termProfileTypes(first: 4, sortKey: WEIGHT) {
-          nodes {
-            ...ProfileType
-          }
-        }
-      }
-    `),
-  });
-
-  if (error) {
-    handleGraphQLError(error);
-  }
-
-  if (!data) {
-    return [];
-  }
-
-  if (!data.termProfileTypes) {
-    return [];
-  }
-
-  return data.termProfileTypes.nodes as ProfileType[];
-}
-
-export type Unit = {
-  __typename: "TermUnit";
-  id: string;
-  acronym: string;
-  name: string;
-  parent?: { name: string; acronym?: string } | null;
-};
-
-export async function getAllUnits(): Promise<Unit[]> {
-  try {
-    const client = getClient();
-
-    const { data } = await client.query({
-      query: gql(/* GraphQL */ `
-        query GetAllUnits {
-          termUnits(first: 100) {
-            edges {
-              node {
-                ...Unit
-              }
-            }
-          }
-        }
-      `) as any,
-    });
-
-    if ((data as any)?.termUnits?.edges) {
-      const units = (data as any).termUnits.edges.map((edge: any) => edge.node) as Unit[];
-
-      // Sort units alphabetically by name
-      return units.sort((a, b) => a.name.localeCompare(b.name));
-    }
-
-    console.warn("No units found in termUnits query");
-    return [];
-  } catch (error) {
-    console.error("Error fetching units:", error);
-    return [];
-  }
-}
-
-async function getAllProfilePathsUncached() {
-  const client = getClient();
-
-  const pathQuery = gql(/* gql */ `
-    query ProfilePagePaths($cursor: Cursor) {
-      nodeProfiles(after: $cursor, first: 100) {
-        nodes {
-          __typename
-          id
-          status
-          path
-        }
-        pageInfo {
-          hasNextPage
-          endCursor
-        }
-      }
-    }
-  `);
-
-  let cursor: string | null = "";
-  let hasNextPage = true;
-  const paths: string[] = [];
-
-  while (hasNextPage) {
-    const variables: ProfilePagePathsQueryVariables = { cursor };
-    const { data, error } = await client.query({
-      query: pathQuery,
-      variables,
-    });
-
-    if (error) {
-      handleGraphQLError(error);
-    }
-
-    if (!data) {
-      return paths;
-    }
-
-    if (!data.nodeProfiles.nodes.length) {
-      return paths;
-    }
-
-    const currentPaths = data.nodeProfiles.nodes
-      .filter((page) => page.status)
-      .map((page) => page.path)
-      .filter((path) => typeof path === "string");
-
-    paths.push(...currentPaths);
-
-    cursor = data.nodeProfiles.pageInfo.endCursor;
-    hasNextPage = data.nodeProfiles.pageInfo.hasNextPage;
-  }
-
-  return paths;
-}
-
-export const getAllProfilePaths = cache(getAllProfilePathsUncached);

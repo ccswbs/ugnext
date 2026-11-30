@@ -2,10 +2,11 @@ import React from "react";
 import { Layout, LayoutContent } from "@uoguelph/react-components/layout";
 import { Footer } from "@uoguelph/react-components/footer";
 import { Header } from "@/components/server/header";
-import { getProfileContent } from "@/data/drupal/profile";
+import { ProfileNode } from "@/data/drupal/profile";
+import type { ProfileFragment } from "@/lib/graphql/types";
+import { cacheTag } from "next/cache";
 import { HtmlParser } from "@/components/client/html-parser";
 import { Link } from "@uoguelph/react-components/link";
-import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/server/breadcrumbs";
 import Image from "next/image";
 import { Container } from "@uoguelph/react-components/container";
@@ -31,33 +32,34 @@ interface ProfileContent extends FullProfile {
 }
 
 export type ProfileProps = {
-  id: string;
+  profile: ProfileFragment;
   pre?: React.ReactNode;
   post?: React.ReactNode;
 };
 
-export async function Profile({ id, pre, post }: ProfileProps) {
-  const content = (await getProfileContent(id)) as ProfileContent | null;
+/**
+ * Renders a profile, including its header, breadcrumbs and footer.
+ *
+ * The rendered output is cached and tagged with the profile's cache tags (e.g. `NodeProfile-123`), so the data fetched
+ * by the components below it (menus, breadcrumbs, contact info) is cached with the profile.
+ * `pre` and `post` are passed through without becoming part of the cache key.
+ */
+export async function Profile({ profile, pre, post }: ProfileProps) {
+  "use cache";
 
-  // Couldn't fetch content for this id.
-  if (!content) {
-    if (process.env.NODE_ENV === "development" && process.env.APP_ENV !== "live") {
-      console.warn(`Couldn't find content for profile with id ${id}`);
+  cacheTag(...ProfileNode.getCacheTags(profile));
 
-      if (process.env.ALWAYS_SHOW_PUBLISHED_CONTENT) {
-        console.warn("It's possible this profile is not published. ALWAYS_SHOW_PUBLISHED_CONTENT is set to true.");
-      }
-    }
+  const breadcrumbs = await ProfileNode.getBreadcrumbs(profile);
 
-    notFound();
-  }
+  // The markup below was written against the hand-written FullProfile type.
+  const content = profile as unknown as ProfileContent;
 
   return (
     <Layout>
       <Header primaryNavigation={content.primaryNavigation}></Header>
 
       <LayoutContent container={false}>
-        <Breadcrumbs url={content.path ?? undefined} />
+        <Breadcrumbs items={breadcrumbs} />
         <Container>
           <Typography type="h1" as="h1" className="mb-4">
             {content?.title}

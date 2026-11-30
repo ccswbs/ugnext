@@ -1,6 +1,7 @@
 import type { ContentNodeClass, ContentNodeData } from "@/data/drupal/nodes/content-node";
 import { BasicPageNode } from "@/data/drupal/basic-page";
 import { NewsNode } from "@/data/drupal/news";
+import { ProfileNode } from "@/data/drupal/profile";
 
 /**
  * Every content node class, keyed by its GraphQL typename.
@@ -8,6 +9,7 @@ import { NewsNode } from "@/data/drupal/news";
 export const CONTENT_NODES = {
   [BasicPageNode.typename]: BasicPageNode,
   [NewsNode.typename]: NewsNode,
+  [ProfileNode.typename]: ProfileNode,
 } as const;
 
 export type ContentNodeTypename = keyof typeof CONTENT_NODES;

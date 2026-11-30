@@ -2,6 +2,7 @@ import { Layout, LayoutContent } from "@uoguelph/react-components/layout";
 import { Footer } from "@uoguelph/react-components/footer";
 import { Header } from "@/components/server/header";
 import { BasicPageNode, type ProcessedBasicPage } from "@/data/drupal/basic-page";
+import type { Breadcrumb } from "@/data/drupal/nodes/content-node";
 import { Breadcrumbs } from "@/components/server/breadcrumbs";
 import { Hero, HeroTitle, HeroVideo } from "@uoguelph/react-components/hero";
 import Image from "next/image";
@@ -18,7 +19,7 @@ export type BasicPageProps = {
   post?: React.ReactNode;
 };
 
-function PageHero({ content }: { content: ProcessedBasicPage }) {
+function PageHero({ content, breadcrumbs }: { content: ProcessedBasicPage; breadcrumbs: Breadcrumb[] }) {
   if (content.image) {
     return (
       <>
@@ -40,20 +41,14 @@ function PageHero({ content }: { content: ProcessedBasicPage }) {
             ))}
         </Hero>
 
-        <Breadcrumbs
-          url={content.path ?? undefined}
-          primary_navigation={content.primaryNavigation?.menuName ?? undefined}
-        />
+        <Breadcrumbs items={breadcrumbs} />
       </>
     );
   }
 
   return (
     <>
-      <Breadcrumbs
-        url={content.path ?? undefined}
-        primary_navigation={content.primaryNavigation?.menuName ?? undefined}
-      />
+      <Breadcrumbs items={breadcrumbs} />
 
       <Container>
         <Typography type="h1" as="h1">
@@ -75,6 +70,8 @@ export async function BasicPage({ page, pre, post }: BasicPageProps) {
   "use cache";
 
   cacheTag(...BasicPageNode.getCacheTags(page));
+
+  const breadcrumbs = await BasicPageNode.getBreadcrumbs(page);
 
   const customFooterID: string = page.primaryNavigation?.customFooter?.id ?? "";
   const { tags, units } = (page.tags ?? []).reduce(
@@ -102,7 +99,7 @@ export async function BasicPage({ page, pre, post }: BasicPageProps) {
       {/* {page.primaryNavigation && <DraftModeSiteButton primaryNavigation={page.primaryNavigation} />} */}
 
       <LayoutContent container={false}>
-        <PageHero content={page} />
+        <PageHero content={page} breadcrumbs={breadcrumbs} />
         {page?.heroWidgets
           ?.filter((widget) => widget.__typename === "ParagraphGraduateProgramSummary")
           .slice(0, 1)

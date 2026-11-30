@@ -1,4 +1,5 @@
 import { NewsNode, type FullNewsArticle } from "@/data/drupal/news";
+import type { Breadcrumb as BreadcrumbData } from "@/data/drupal/nodes/content-node";
 import { Header } from "@/components/server/header";
 import React from "react";
 import { Layout, LayoutContent } from "@uoguelph/react-components/layout";
@@ -17,27 +18,15 @@ import { ProcessedWidget } from "@/data/drupal/widgets";
 import { NewsShare } from "@/components/client/news/news-share";
 import { cacheTag } from "next/cache";
 
-function NewsBreadcrumbs({ article }: { article: FullNewsArticle }) {
+function NewsBreadcrumbs({ items }: { items: BreadcrumbData[] }) {
   return (
     <Breadcrumbs>
       <BreadcrumbHome href="/" />
-      {article.unitHome.title && (
-        <Breadcrumb href={article.unitHome.url} as={Link}>
-          {article.unitHome.title}
+      {items.map((breadcrumb, index) => (
+        <Breadcrumb key={`${breadcrumb.url}-${index}`} href={breadcrumb.url ?? ""} as={Link}>
+          {breadcrumb.title}
         </Breadcrumb>
-      )}
-
-      {article.newsHome.title && (
-        <Breadcrumb href={article.newsHome.url} as={Link}>
-          {article.newsHome.title}
-        </Breadcrumb>
-      )}
-
-      {article.directory.title && (
-        <Breadcrumb href={article.directory.url} as={Link}>
-          {article.directory.title}
-        </Breadcrumb>
-      )}
+      ))}
     </Breadcrumbs>
   );
 }
@@ -145,6 +134,8 @@ export async function News({ article }: { article: FullNewsArticle }) {
 
   cacheTag(...NewsNode.getCacheTags(article));
 
+  const breadcrumbs = await NewsNode.getBreadcrumbs(article);
+
   const tags: string[] = [];
   const units: string[] = [];
   const customFooterID: string = article.primaryNavigation?.customFooter?.id ?? "";
@@ -189,7 +180,7 @@ export async function News({ article }: { article: FullNewsArticle }) {
     <Layout>
       <Header primaryNavigation={article.primaryNavigation}></Header>
 
-      <NewsBreadcrumbs article={article} />
+      <NewsBreadcrumbs items={breadcrumbs} />
 
       <LayoutContent container={true}>
         <div className="flex flex-col gap-5 mb-6">

@@ -6,6 +6,7 @@ import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { BasicPageNode } from "@/data/drupal/basic-page";
 import { getContentNode } from "@/data/drupal/nodes";
 import { NewsNode } from "@/data/drupal/news";
+import { ProfileNode } from "@/data/drupal/profile";
 import { News } from "@/components/server/news";
 import { Suspense } from "react";
 import Loading from "@/app/loading";
@@ -143,8 +144,23 @@ async function PageContent({ params }: Props) {
 
       return <News article={article} />;
     }
-    case "NodeProfile":
-      return <Profile id={route.entity.uuid} />;
+    case "NodeProfile": {
+      const profile = await ProfileNode.fetch(route.entity.id);
+
+      if (!profile) {
+        if (process.env.NODE_ENV === "development" && process.env.APP_ENV !== "live") {
+          console.warn(`Couldn't find content for profile with id ${route.entity.id}`);
+
+          if (process.env.ALWAYS_SHOW_PUBLISHED_CONTENT) {
+            console.warn("It's possible this profile is not published. ALWAYS_SHOW_PUBLISHED_CONTENT is set to true.");
+          }
+        }
+
+        notFound();
+      }
+
+      return <Profile profile={profile} />;
+    }
     case "NodeUndergraduateProgram":
     case "NodeUndergraduateDegree":
       permanentRedirect("/programs/undergraduate/");

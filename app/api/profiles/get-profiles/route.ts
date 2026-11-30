@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getFilteredProfiles } from "@/data/drupal/profile";
+import { ProfileNode } from "@/data/drupal/profile";
 
 export async function GET(request: NextRequest) {
   const params = new URL(request.url).searchParams;
@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
     .filter(Boolean);
 
   try {
-    const data = await getFilteredProfiles({
+    const data = await ProfileNode.search({
       page,
       pageSize,
       queryByName,
@@ -34,6 +34,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(data);
   } catch (e: any) {
+    console.error("Profile search failed:", e);
     return NextResponse.json({ error: e.message }, { status: 400 });
   }
 }

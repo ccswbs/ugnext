@@ -5,7 +5,7 @@ import type { NewsFragment, NewsWithoutContentFragment } from "@/lib/graphql/typ
 import { ProcessedWidget, WidgetProcessor } from "@/data/drupal/widgets";
 import { cacheLife, cacheTag } from "next/cache";
 import { getEntityCacheTag } from "@/lib/cache-tags";
-import { ContentNode, type ContentNodeClass } from "@/data/drupal/nodes/content-node";
+import { ContentNode, type Breadcrumb, type ContentNodeClass } from "@/data/drupal/nodes/content-node";
 
 export const NEWS_WITHOUT_CONTENT = gql(/* gql */ `
   fragment NewsWithoutContent on NodeNews {
@@ -260,19 +260,63 @@ export class NewsNode extends ContentNode {
    * The article's own tag (e.g. `NodeNews-123`), plus tags for other content its widgets show.
    */
   static getCacheTags(article: FullNewsArticle) {
-    return [getEntityCacheTag(article.__typename, article.id), ...article.relatedCacheTags];
+    return [
+      getEntityCacheTag(article.__typename, article.id),
+      ...ContentNode.primaryNavigationTags(article.primaryNavigation),
+      ...article.relatedCacheTags,
+    ];
   }
 
   /**
-   * The article's own tag, the `NodeNews` list tag, and the tags of its units, categories and tags, so searches
-   * filtered by any of them are refreshed.
+   * Unit home, news home and news directory, from the article's primary navigation. Empty entries are left out.
    */
-  static getRevalidationTags(article: FullNewsArticle) {
-    return [
-      getEntityCacheTag(article.__typename, article.id),
-      NewsNode.typename,
-      ...ContentNode.termTags([...article.unit, ...(article.category ?? []), ...(article.tags ?? [])]),
-    ];
+  static async getBreadcrumbs(article: FullNewsArticle): Promise<Breadcrumb[]> {
+    return [article.unitHome, article.newsHome, article.directory].filter((breadcrumb) => breadcrumb.title);
+  }
+
+  /**
+   * The article's own tag, the `NodeNews` list tag, and the tags of its current units, categories and tags, so
+   * searches filtered by any of them are refreshed. Queries only the terms.
+   */
+  static async getRevalidationTags(id: string) {
+    const tags = ContentNode.baseRevalidationTags(NewsNode.typename, id);
+    const { data, error } = await getClient().query({
+      query: gql(/* gql */ `
+        query NewsRevalidationTerms($id: ID!) {
+          nodeNews(id: $id) {
+            unit {
+              __typename
+              id
+            }
+            category {
+              __typename
+              id
+            }
+            tags {
+              __typename
+              ... on TermTag {
+                id
+              }
+              ... on TermUnit {
+                id
+              }
+            }
+          }
+        }
+      `),
+      variables: { id },
+    });
+
+    if (error) {
+      console.error(`GraphQL Error: failed to retrieve terms for news article ${id}:\n\t${error}\n`);
+    }
+
+    if (!data?.nodeNews) {
+      return tags;
+    }
+
+    const { unit, category, tags: terms } = data.nodeNews;
+    return [...tags, ...ContentNode.termTags([...unit, ...(category ?? []), ...(terms ?? [])])];
   }
 
   static getMetadata(article: FullNewsArticle) {
@@ -374,7 +418,11 @@ export class NewsNode extends ContentNode {
 NewsNode satisfies ContentNodeClass<FullNewsArticle>;
 
 /**
- * Cached search behind `NewsNode.search`. Kept outside the class so it isn't called with un-normalized filters.
+ * Cached search behind `NewsNode.search`.
+ * We split the function into two parts as "use cache" builds its cache key from the arguments, which are not normalized.
+ * This would mean that arguments sorted differently e.g.
+ * categories: ["123", "456"] vs. categories: ["456", "123"] would result in different cache keys,
+ * even though the search results would be the same.
  */
 async function searchNews(options: NewsSearchOptions) {
   "use cache";

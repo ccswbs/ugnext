@@ -14,16 +14,6 @@ export type RouteEntity = NonNullable<
   (Awaited<ReturnType<typeof getRoute>> & { __typename: "RouteInternal" })["entity"]
 >;
 
-const METATAGS_PROPERTY_FRAGMENT = gql(/* gql */ `
-  fragment MetaProperty on MetaTagProperty {
-    __typename
-    attributes {
-      property
-      content
-    }
-  }
-`);
-
 const ROUTE_INTERNAL_FRAGMENT = gql(/* gql */ `
   fragment InternalRoute on RouteInternal {
     entity {
@@ -67,18 +57,6 @@ const ROUTE_INTERNAL_FRAGMENT = gql(/* gql */ `
         uuid
         id
         title
-        metatag {
-          __typename
-          ...MetaProperty
-        }
-        image {
-          image {
-            alt
-            variations(styles: OPENGRAPH_IMAGE) {
-              url
-            }
-          }
-        }
       }
       ... on NodeProfile {
         uuid
@@ -114,10 +92,6 @@ const ROUTE_INTERNAL_FRAGMENT = gql(/* gql */ `
         uuid
         id
         title
-        metatag {
-          __typename
-          ...MetaProperty
-        }
       }
       ... on TermPrimaryNavigation {
         uuid
@@ -165,14 +139,13 @@ const ROUTE_REDIRECT_FRAGMENT = gql(/* gql */ `
 `);
 
 /**
- * Looks up the Drupal route for a path.
+ * Looks up the Drupal route for a path without caching. Used by `getRoute` and by revalidation, which needs the
+ * current data.
  *
- * The result is cached and tagged with the entity it points to (e.g. `NodePage-123`), so revalidating an entity's tag
- * also refreshes the route lookup and metadata for its page. In draft mode the cache is bypassed.
+ * The route only carries what's needed to find the entity (typename, ids, title) and a few fields older callers rely
+ * on. Content types with a node class (see `data/drupal/nodes`) get everything else from the class's `fetch`.
  */
-export async function getRoute(url: string) {
-  "use cache";
-
+export async function loadRoute(url: string) {
   const client = getClient();
   const showUnpublished = await showUnpublishedContent();
 
@@ -216,7 +189,17 @@ export async function getRoute(url: string) {
     }
   }
 
-  const route = await _getRoute(showUnpublished ?? false);
+  return _getRoute(showUnpublished ?? false);
+}
+
+/**
+ * Cached `loadRoute`, tagged with the entity the path points to (e.g. `NodePage-123`), so revalidating an entity's tag
+ * also refreshes its route lookup. In draft mode the cache is bypassed.
+ */
+export async function getRoute(url: string) {
+  "use cache";
+
+  const route = await loadRoute(url);
 
   if (route?.__typename === "RouteInternal" && route.entity && "id" in route.entity) {
     cacheTag(getEntityCacheTag(route.entity.__typename, route.entity.id));
@@ -225,91 +208,18 @@ export async function getRoute(url: string) {
   return route;
 }
 
+/**
+ * Metadata for content types that don't have a node class yet: just the entity's title.
+ * Types with a node class provide their own through `getMetadata`.
+ */
 export async function getRouteMetadata(url: string): Promise<Metadata> {
   const route = await getRoute(url);
 
-  if (!route) {
+  if (route?.__typename !== "RouteInternal" || !route.entity || !("title" in route.entity)) {
     return {};
   }
 
-  if (route.__typename !== "RouteInternal") {
-    return {};
-  }
-
-  if (!route.entity) {
-    return {};
-  }
-
-  if (!("title" in route.entity)) {
-    return {};
-  }
-
-  if (!("metatag" in route.entity)) {
-    return {
-      title: route.entity.title,
-    };
-  }
-
-  const metadata: Metadata = {
-    title: route.entity.title,
-  };
-
-  // Get og:image from image field if it exists
-  if (
-    "image" in route.entity &&
-    route.entity.image &&
-    route.entity.image.image &&
-    route.entity.image.image.variations
-  ) {
-    metadata.openGraph = {};
-    metadata.openGraph.images = [
-      {
-        url: route.entity.image.image.variations[0].url,
-        alt: route.entity.image.image.alt ?? "",
-        width: 1200,
-        height: 630,
-      },
-    ];
-
-    metadata.twitter = {};
-    metadata.twitter.images = [
-      {
-        url: route.entity.image.image.variations[0].url,
-        alt: route.entity.image.image.alt ?? "",
-        width: 1200,
-        height: 630,
-      },
-    ];
-  }
-
-  // Convert metatags to appropriate Next.js compatible metadata
-  const requiredTags = new Set(["og:description", "og:title"]);
-  const foundTags = new Set<string>();
-
-  if (Array.isArray(route.entity.metatag)) {
-    for (const metatag of route.entity.metatag) {
-      if (
-        metatag.__typename === "MetaTagProperty" &&
-        metatag.attributes.property &&
-        metatag.attributes.content &&
-        requiredTags.has(metatag.attributes.property)
-      ) {
-        if (metatag.attributes.property === "og:description") {
-          metadata.description = metatag.attributes.content;
-          foundTags.add(metatag.attributes.property);
-        }
-        if (metatag.attributes.property === "og:title") {
-          metadata.title = metatag.attributes.content;
-          foundTags.add(metatag.attributes.property);
-        }
-        if (foundTags.size === requiredTags.size) {
-          break;
-        }
-      }
-    }
-  }
-
-  return metadata;
+  return { title: route.entity.title };
 }
 
 export async function checkIsEntityInMenu(

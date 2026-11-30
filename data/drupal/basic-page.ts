@@ -4,7 +4,8 @@ import { getClient, handleGraphQLError, query } from "@/lib/apollo";
 import { cacheLife, cacheTag } from "next/cache";
 import { getEntityCacheTag } from "@/lib/cache-tags";
 import { ProcessedWidget, WidgetProcessor } from "@/data/drupal/widgets";
-import { ContentNode, type ContentNodeClass } from "@/data/drupal/nodes/content-node";
+import { ContentNode, type Breadcrumb, type ContentNodeClass } from "@/data/drupal/nodes/content-node";
+import { getRouteBreadcrumbs } from "@/data/drupal/route";
 import type { BasicPageFragment } from "@/lib/graphql/types";
 
 export const BASIC_PAGE_MINIMAL_FRAGMENT = gql(/* gql */ `
@@ -152,15 +153,31 @@ export class BasicPageNode extends ContentNode {
    * featured article), so the page refreshes when that content changes.
    */
   static getCacheTags(page: ProcessedBasicPage) {
-    return [getEntityCacheTag(page.__typename, page.id), ...page.relatedCacheTags];
+    return [
+      getEntityCacheTag(page.__typename, page.id),
+      ...ContentNode.primaryNavigationTags(page.primaryNavigation),
+      ...page.relatedCacheTags,
+    ];
   }
 
   /**
-   * The page's own tag and the `NodePage` list tag. Related content tags are left out: a change to this page doesn't
-   * affect the content it features.
+   * Menu-based breadcrumbs for the page, within its primary navigation.
    */
-  static getRevalidationTags(page: ProcessedBasicPage) {
-    return [getEntityCacheTag(page.__typename, page.id), BasicPageNode.typename];
+  static async getBreadcrumbs(page: ProcessedBasicPage): Promise<Breadcrumb[]> {
+    if (!page.path) {
+      return [];
+    }
+
+    const breadcrumbs = await getRouteBreadcrumbs(page.path, page.primaryNavigation?.menuName ?? undefined);
+    return (breadcrumbs ?? []).map((breadcrumb) => ({ title: breadcrumb.title ?? "", url: breadcrumb.url }));
+  }
+
+  /**
+   * The page's own tag and the `NodePage` list tag. No lists filter basic pages by term, so no query is needed.
+   * Related content tags are left out: a change to this page doesn't affect the content it features.
+   */
+  static async getRevalidationTags(id: string) {
+    return ContentNode.baseRevalidationTags(BasicPageNode.typename, id);
   }
 
   static getMetadata(page: ProcessedBasicPage) {
