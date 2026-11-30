@@ -4,7 +4,8 @@ import { getClient, handleGraphQLError, query } from "@/lib/apollo";
 import { cacheLife, cacheTag } from "next/cache";
 import { getEntityCacheTag } from "@/lib/cache-tags";
 import { ProcessedWidget, WidgetProcessor } from "@/data/drupal/widgets";
-import type { BasicPageFragment, BasicPagePathsQueryVariables } from "@/lib/graphql/types";
+import { ContentNode, type ContentNodeClass } from "@/data/drupal/nodes/content-node";
+import type { BasicPageFragment } from "@/lib/graphql/types";
 
 export const BASIC_PAGE_MINIMAL_FRAGMENT = gql(/* gql */ `
   fragment BasicPageMinimal on NodePage {
@@ -52,6 +53,18 @@ export const BASIC_PAGE_FRAGMENT = gql(/* gql */ `
       ...Tag
       ...Unit
     }
+    metatag {
+      __typename
+      ...MetaProperty
+    }
+    ogImage: image {
+      image {
+        alt
+        variations(styles: OPENGRAPH_IMAGE) {
+          url
+        }
+      }
+    }
   }
 `);
 
@@ -61,121 +74,129 @@ export type ProcessedBasicPage = Omit<BasicPageFragment, "widgets" | "heroWidget
 };
 
 /**
- * Cache tag shared by every basic page entry, used for data that spans all basic pages (e.g. the list of paths).
+ * Basic pages (`NodePage`).
  */
-export const BASIC_PAGE_LIST_CACHE_TAG = "NodePage";
+export class BasicPageNode extends ContentNode {
+  static readonly typename = "NodePage";
 
-/**
- * Fetches and processes the content of a basic page by its UUID.
- *
- * The result is cached and tagged with the node's typename and id (e.g. `NodePage-123`), so revalidating that tag
- * refreshes this page. In draft mode the cache is bypassed and the latest revision is fetched on every request.
- */
-export async function getPageContent(id: string): Promise<ProcessedBasicPage | null> {
-  "use cache";
+  /**
+   * Fetches and processes a basic page by its node id, without caching. In draft mode, fetches the latest revision and
+   * includes unpublished pages.
+   */
+  static async load(id: string): Promise<ProcessedBasicPage | null> {
+    const showUnpublished = await showUnpublishedContent();
 
-  const showUnpublished = await showUnpublishedContent();
-
-  const { data, error } = await query({
-    query: gql(/* gql */ `
-      query BasicPageContent($id: ID!, $revision: ID = "current") {
-        nodePage(id: $id, revision: $revision) {
-          ...BasicPage
+    const { data, error } = await query({
+      query: gql(/* gql */ `
+        query BasicPageContent($id: ID!, $revision: ID = "current") {
+          nodePage(id: $id, revision: $revision) {
+            ...BasicPage
+          }
         }
-      }
-    `),
-    variables: {
-      id: id,
-      revision: showUnpublished ? "latest" : "current",
-    },
-  });
-
-  if (error) {
-    console.error(`GraphQL Error: failed to retrieve content for basic page ${id}:\n\t${error}\n`);
-    return null;
-  }
-
-  if (!data?.nodePage) {
-    return null;
-  }
-
-  cacheTag(getEntityCacheTag(data.nodePage.__typename, data.nodePage.id));
-
-  if (!data.nodePage.status && !showUnpublished) {
-    return null;
-  }
-
-  const processor = new WidgetProcessor();
-  const processedHeroWidgets = await processor.processWidgets(data.nodePage.heroWidgets ?? []);
-  const processedWidgets = await processor.processWidgets(data.nodePage.widgets ?? []);
-
-  return {
-    ...data.nodePage,
-    heroWidgets: processedHeroWidgets,
-    widgets: processedWidgets,
-  };
-}
-
-/**
- * Returns the paths of every published basic page. Used to prerender pages and build the sitemap.
- */
-export async function getAllBasicPagePaths() {
-  "use cache";
-  cacheLife("hours");
-  cacheTag(BASIC_PAGE_LIST_CACHE_TAG);
-
-  const client = getClient();
-
-  const pathQuery = gql(/* gql */ `
-    query BasicPagePaths($cursor: Cursor) {
-      nodePages(after: $cursor, first: 100) {
-        nodes {
-          __typename
-          id
-          status
-          path
-        }
-        pageInfo {
-          hasNextPage
-          endCursor
-        }
-      }
-    }
-  `);
-
-  let cursor: string | null = "";
-  let hasNextPage = true;
-  const paths: string[] = [];
-
-  while (hasNextPage) {
-    const variables: BasicPagePathsQueryVariables = { cursor };
-    const { data, error } = await client.query({
-      query: pathQuery,
-      variables,
+      `),
+      variables: {
+        id: id,
+        revision: showUnpublished ? "latest" : "current",
+      },
     });
 
     if (error) {
-      handleGraphQLError(error);
+      console.error(`GraphQL Error: failed to retrieve content for basic page ${id}:\n\t${error}\n`);
+      return null;
     }
 
-    if (!data) {
-      return paths;
+    if (!data?.nodePage) {
+      return null;
     }
 
-    if (!data.nodePages.nodes.length) {
-      return paths;
+    if (!data.nodePage.status && !showUnpublished) {
+      return null;
     }
 
-    const currentPaths = data.nodePages.nodes
-      .filter((page) => page.status)
-      .map((page) => page.path)
-      .filter((path) => typeof path === "string");
+    const processor = new WidgetProcessor();
+    const processedHeroWidgets = await processor.processWidgets(data.nodePage.heroWidgets ?? []);
+    const processedWidgets = await processor.processWidgets(data.nodePage.widgets ?? []);
 
-    paths.push(...currentPaths);
-
-    cursor = data.nodePages.pageInfo.endCursor;
-    hasNextPage = data.nodePages.pageInfo.hasNextPage;
+    return {
+      ...data.nodePage,
+      heroWidgets: processedHeroWidgets,
+      widgets: processedWidgets,
+    };
   }
 
-  return paths;
+  /**
+   * Cached `load`, tagged with the page's cache tags (e.g. `NodePage-123`). In draft mode the cache is bypassed.
+   */
+  static async fetch(id: string): Promise<ProcessedBasicPage | null> {
+    "use cache";
+
+    const page = await BasicPageNode.load(id);
+
+    if (!page) {
+      // Covers missing pages, unpublished pages and Drupal errors. Keep these briefly so a page that is published
+      // or recovers shows up soon, even without a revalidation.
+      cacheTag(getEntityCacheTag(BasicPageNode.typename, id));
+      cacheLife("minutes");
+      return null;
+    }
+
+    cacheTag(...BasicPageNode.getCacheTags(page));
+    return page;
+  }
+
+  /**
+   * The page's own tag, e.g. `NodePage-123`. No lists filter basic pages by term yet, so no term tags.
+   */
+  static getCacheTags(page: ProcessedBasicPage) {
+    return [getEntityCacheTag(page.__typename, page.id)];
+  }
+
+  static getMetadata(page: ProcessedBasicPage) {
+    const ogImage = page.ogImage?.image?.variations?.[0];
+
+    return ContentNode.buildMetadata({
+      title: page.title,
+      metatags: page.metatag,
+      image: ogImage ? { url: ogImage.url, alt: page.ogImage?.image?.alt } : null,
+    });
+  }
+
+  /**
+   * Paths of every published basic page, cached for hours and tagged `NodePage`.
+   */
+  static async getAllPaths() {
+    "use cache";
+    cacheLife("hours");
+    cacheTag(BasicPageNode.typename);
+
+    const client = getClient();
+    const pathQuery = gql(/* gql */ `
+      query BasicPagePaths($cursor: Cursor) {
+        nodePages(after: $cursor, first: 100) {
+          nodes {
+            __typename
+            id
+            status
+            path
+          }
+          pageInfo {
+            hasNextPage
+            endCursor
+          }
+        }
+      }
+    `);
+
+    return ContentNode.collectPaths(async (cursor) => {
+      const { data, error } = await client.query({ query: pathQuery, variables: { cursor } });
+
+      if (error) {
+        handleGraphQLError(error);
+      }
+
+      return data?.nodePages ?? null;
+    });
+  }
 }
+
+BasicPageNode satisfies ContentNodeClass<ProcessedBasicPage>;

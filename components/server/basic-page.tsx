@@ -1,8 +1,7 @@
 import { Layout, LayoutContent } from "@uoguelph/react-components/layout";
 import { Footer } from "@uoguelph/react-components/footer";
 import { Header } from "@/components/server/header";
-import { getPageContent, ProcessedBasicPage } from "@/data/drupal/basic-page";
-import { notFound } from "next/navigation";
+import { BasicPageNode, type ProcessedBasicPage } from "@/data/drupal/basic-page";
 import { Breadcrumbs } from "@/components/server/breadcrumbs";
 import { Hero, HeroTitle, HeroVideo } from "@uoguelph/react-components/hero";
 import Image from "next/image";
@@ -12,10 +11,9 @@ import { WidgetSelector } from "@/components/client/widgets/widget-selector";
 import React from "react";
 import { CustomFooter } from "@/components/server/custom-footer";
 import { cacheTag } from "next/cache";
-import { getEntityCacheTag } from "@/lib/cache-tags";
 
 export type BasicPageProps = {
-  id: string;
+  page: ProcessedBasicPage;
   pre?: React.ReactNode;
   post?: React.ReactNode;
 };
@@ -66,44 +64,17 @@ function PageHero({ content }: { content: ProcessedBasicPage }) {
   );
 }
 
-export async function BasicPage({ id, pre, post }: BasicPageProps) {
-  // Cached, so this is a cache hit when BasicPageContent fetches the same page below.
-  const page = await getPageContent(id);
-
-  // Couldn't fetch content for this id.
-  if (!page) {
-    if (process.env.NODE_ENV === "development" && process.env.APP_ENV !== "live") {
-      console.warn(`Couldn't find content for basic page with id ${id}`);
-
-      if (process.env.ALWAYS_SHOW_PUBLISHED_CONTENT) {
-        console.warn("It's possible this page is not published. ALWAYS_SHOW_PUBLISHED_CONTENT is set to true.");
-      }
-    }
-
-    notFound();
-  }
-
-  return <BasicPageContent id={id} pre={pre} post={post} />;
-}
-
 /**
  * Renders a basic page, including its header, breadcrumbs and footer.
  *
- * The rendered output is cached and tagged with the page's node typename and id (e.g. `NodePage-123`), so the data
- * fetched by the components below it (menus, breadcrumbs, custom footer, widgets) is cached with the page.
+ * The rendered output is cached and tagged with the page's cache tags (e.g. `NodePage-123`), so the data fetched by
+ * the components below it (menus, breadcrumbs, custom footer, widgets) is cached with the page.
  * `pre` and `post` are passed through without becoming part of the cache key.
  */
-async function BasicPageContent({ id, pre, post }: BasicPageProps) {
+export async function BasicPage({ page, pre, post }: BasicPageProps) {
   "use cache";
 
-  const page = await getPageContent(id);
-
-  // BasicPage already checked that the page exists, this only narrows the type.
-  if (!page) {
-    notFound();
-  }
-
-  cacheTag(getEntityCacheTag(page.__typename, page.id));
+  cacheTag(...BasicPageNode.getCacheTags(page));
 
   const customFooterID: string = page.primaryNavigation?.customFooter?.id ?? "";
   const { tags, units } = (page.tags ?? []).reduce(

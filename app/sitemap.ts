@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { getAllBasicPagePaths } from "@/data/drupal/basic-page";
+import { BasicPageNode } from "@/data/drupal/basic-page";
 import { getAllProfilePaths } from "@/data/drupal/profile";
 import { getAllLegacyNewsArticlePaths } from "@/data/drupal/legacy-news";
 import { getAllNewsArticlePaths } from "@/data/drupal/news";
@@ -7,7 +7,7 @@ import { getAllNewsArticlePaths } from "@/data/drupal/news";
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const mappingFunc = (path: string) => ({ url: `https://www.uoguelph.ca${path}` });
 
-  const basicPages = getAllBasicPagePaths();
+  const basicPages = BasicPageNode.getAllPaths();
   const profiles = getAllProfilePaths();
   const legacyNews = getAllLegacyNewsArticlePaths();
   const news = getAllNewsArticlePaths();

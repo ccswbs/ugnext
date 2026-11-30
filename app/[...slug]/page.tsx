@@ -3,7 +3,8 @@ import { Metadata, ResolvingMetadata } from "next";
 import { BasicPage } from "@/components/server/basic-page";
 import { Profile } from "@/components/server/profile";
 import { notFound, permanentRedirect, redirect } from "next/navigation";
-import { getAllBasicPagePaths } from "@/data/drupal/basic-page";
+import { BasicPageNode } from "@/data/drupal/basic-page";
+import { getContentNode } from "@/data/drupal/nodes";
 import { News } from "@/components/server/news";
 import { Suspense } from "react";
 import Loading from "@/app/loading";
@@ -26,7 +27,7 @@ export async function generateStaticParams() {
   }
 
   try {
-    const paths = await getAllBasicPagePaths();
+    const paths = await BasicPageNode.getAllPaths();
     const params = paths.map((path) => ({
       slug: path.split("/").slice(1),
     }));
@@ -45,6 +46,14 @@ export async function generateStaticParams() {
 export async function generateMetadata({ params }: Props, parent: ResolvingMetadata): Promise<Metadata> {
   const { slug } = await params;
   const url = "/" + slug.join("/");
+  const route = await getRoute(url);
+  const node = route?.__typename === "RouteInternal" && route.entity ? getContentNode(route.entity.__typename) : undefined;
+
+  // Content types with a node class provide their own metadata. The rest still come from the route query.
+  if (node && route?.__typename === "RouteInternal" && route.entity && "id" in route.entity) {
+    const data = await node.fetch(route.entity.id);
+    return data ? node.getMetadata(data) : {};
+  }
 
   return await getRouteMetadata(url);
 }
@@ -100,8 +109,23 @@ async function PageContent({ params }: Props) {
   }
 
   switch (route.entity.__typename) {
-    case "NodePage":
-      return <BasicPage id={route.entity.uuid} />;
+    case "NodePage": {
+      const page = await BasicPageNode.fetch(route.entity.id);
+
+      if (!page) {
+        if (process.env.NODE_ENV === "development" && process.env.APP_ENV !== "live") {
+          console.warn(`Couldn't find content for basic page with id ${route.entity.id}`);
+
+          if (process.env.ALWAYS_SHOW_PUBLISHED_CONTENT) {
+            console.warn("It's possible this page is not published. ALWAYS_SHOW_PUBLISHED_CONTENT is set to true.");
+          }
+        }
+
+        notFound();
+      }
+
+      return <BasicPage page={page} />;
+    }
     case "NodeArticle":
       permanentRedirect(`/ovc/news/node/${route.entity.id}`);
       break;
