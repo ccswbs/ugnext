@@ -11,12 +11,8 @@ import { Typography } from "@uoguelph/react-components/typography";
 import { WidgetSelector } from "@/components/client/widgets/widget-selector";
 import React from "react";
 import { CustomFooter } from "@/components/server/custom-footer";
-import { DraftModeSiteButton } from "@/components/client/draft-mode/draft-mode-site-button";
-
-/* TODO: Re-enable this once caching for linked revalidation is fixed. */
-//import { cacheTag } from "next/cache";
-//import { toTitleCase } from "@/lib/string-utils";
-//import { getBasicPageLinkedCacheTags } from "@/data/drupal/linked-revalidation";
+import { cacheTag } from "next/cache";
+import { getEntityCacheTag } from "@/lib/cache-tags";
 
 export type BasicPageProps = {
   id: string;
@@ -71,9 +67,7 @@ function PageHero({ content }: { content: ProcessedBasicPage }) {
 }
 
 export async function BasicPage({ id, pre, post }: BasicPageProps) {
-  /* TODO: Re-enable this once caching for linked revalidation is fixed. */
-  //"use cache";
-
+  // Cached, so this is a cache hit when BasicPageContent fetches the same page below.
   const page = await getPageContent(id);
 
   // Couldn't fetch content for this id.
@@ -89,9 +83,27 @@ export async function BasicPage({ id, pre, post }: BasicPageProps) {
     notFound();
   }
 
-  /* TODO: Re-enable this once caching for linked revalidation is fixed. */
-  //const cacheTags = getBasicPageLinkedCacheTags(page);
-  //cacheTag(...cacheTags);
+  return <BasicPageContent id={id} pre={pre} post={post} />;
+}
+
+/**
+ * Renders a basic page, including its header, breadcrumbs and footer.
+ *
+ * The rendered output is cached and tagged with the page's node typename and id (e.g. `NodePage-123`), so the data
+ * fetched by the components below it (menus, breadcrumbs, custom footer, widgets) is cached with the page.
+ * `pre` and `post` are passed through without becoming part of the cache key.
+ */
+async function BasicPageContent({ id, pre, post }: BasicPageProps) {
+  "use cache";
+
+  const page = await getPageContent(id);
+
+  // BasicPage already checked that the page exists, this only narrows the type.
+  if (!page) {
+    notFound();
+  }
+
+  cacheTag(getEntityCacheTag(page.__typename, page.id));
 
   const customFooterID: string = page.primaryNavigation?.customFooter?.id ?? "";
   const { tags, units } = (page.tags ?? []).reduce(

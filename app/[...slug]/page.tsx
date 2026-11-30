@@ -5,35 +5,40 @@ import { Profile } from "@/components/server/profile";
 import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { getAllBasicPagePaths } from "@/data/drupal/basic-page";
 import { News } from "@/components/server/news";
+import { Suspense } from "react";
+import Loading from "@/app/loading";
 
 type Props = {
   params: Promise<{ slug: string[] }>;
 };
 
+// With Cache Components, generateStaticParams must return at least one param so Next.js can validate the route at build
+// time. When no basic pages are prebuilt, we return a path that doesn't exist in Drupal and renders the 404 page.
+// Every other path is rendered on demand.
+const PLACEHOLDER_PARAMS = [{ slug: ["__placeholder__"] }];
+
 export async function generateStaticParams() {
+  // Static exports don't use Cache Components, so an empty list is allowed there.
+  const fallback = process.env.NEXT_STATIC_OUTPUT === "true" ? [] : PLACEHOLDER_PARAMS;
+
   if (process.env.NEXT_PREBUILD_BASIC_PAGES !== "true") {
-    return [];
-    // Linked revalidation requires a return value
-    // return [
-    //   {
-    //     slug: ["ovc"],
-    //   },
-    // ];
+    return fallback;
   }
 
   try {
     const paths = await getAllBasicPagePaths();
-
-    return paths.map((path) => ({
+    const params = paths.map((path) => ({
       slug: path.split("/").slice(1),
     }));
+
+    return params.length > 0 ? params : fallback;
   } catch (error) {
     if (process.env.NEXT_STATIC_OUTPUT === "true") {
       throw error;
     }
     // If Drupal can't provide the list of paths, skip prebuilding and let pages render on demand instead of failing the build.
     console.error(`GraphQL Error: failed to retrieve basic page paths, pages will be rendered on demand:\n\t${error}\n`);
-    return [];
+    return fallback;
   }
 }
 
@@ -44,7 +49,17 @@ export async function generateMetadata({ params }: Props, parent: ResolvingMetad
   return await getRouteMetadata(url);
 }
 
-export default async function Page({ params }: Props) {
+// params is read inside Suspense so Next.js can prerender a shell for this route and serve it instantly, including for
+// paths that weren't prebuilt. The rendered page is then cached for that URL.
+export default function Page({ params }: Props) {
+  return (
+    <Suspense fallback={<Loading />}>
+      <PageContent params={params} />
+    </Suspense>
+  );
+}
+
+async function PageContent({ params }: Props) {
   const { slug } = await params;
   const url = "/" + slug.join("/");
   const route = await getRoute(url);

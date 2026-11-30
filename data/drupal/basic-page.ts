@@ -1,7 +1,8 @@
 import { gql } from "@/lib/graphql";
 import { showUnpublishedContent } from "@/lib/show-unpublished-content";
 import { getClient, handleGraphQLError, query } from "@/lib/apollo";
-import { cache } from "react";
+import { cacheLife, cacheTag } from "next/cache";
+import { getEntityCacheTag } from "@/lib/cache-tags";
 import { ProcessedWidget, WidgetProcessor } from "@/data/drupal/widgets";
 import type { BasicPageFragment, BasicPagePathsQueryVariables } from "@/lib/graphql/types";
 
@@ -59,7 +60,20 @@ export type ProcessedBasicPage = Omit<BasicPageFragment, "widgets" | "heroWidget
   widgets: ProcessedWidget[];
 };
 
+/**
+ * Cache tag shared by every basic page entry, used for data that spans all basic pages (e.g. the list of paths).
+ */
+export const BASIC_PAGE_LIST_CACHE_TAG = "NodePage";
+
+/**
+ * Fetches and processes the content of a basic page by its UUID.
+ *
+ * The result is cached and tagged with the node's typename and id (e.g. `NodePage-123`), so revalidating that tag
+ * refreshes this page. In draft mode the cache is bypassed and the latest revision is fetched on every request.
+ */
 export async function getPageContent(id: string): Promise<ProcessedBasicPage | null> {
+  "use cache";
+
   const showUnpublished = await showUnpublishedContent();
 
   const { data, error } = await query({
@@ -85,6 +99,8 @@ export async function getPageContent(id: string): Promise<ProcessedBasicPage | n
     return null;
   }
 
+  cacheTag(getEntityCacheTag(data.nodePage.__typename, data.nodePage.id));
+
   if (!data.nodePage.status && !showUnpublished) {
     return null;
   }
@@ -100,7 +116,14 @@ export async function getPageContent(id: string): Promise<ProcessedBasicPage | n
   };
 }
 
-async function getAllBasicPagePathsUncached() {
+/**
+ * Returns the paths of every published basic page. Used to prerender pages and build the sitemap.
+ */
+export async function getAllBasicPagePaths() {
+  "use cache";
+  cacheLife("hours");
+  cacheTag(BASIC_PAGE_LIST_CACHE_TAG);
+
   const client = getClient();
 
   const pathQuery = gql(/* gql */ `
@@ -156,4 +179,3 @@ async function getAllBasicPagePathsUncached() {
 
   return paths;
 }
-export const getAllBasicPagePaths = cache(getAllBasicPagePathsUncached);

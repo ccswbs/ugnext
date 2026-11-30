@@ -5,7 +5,8 @@ import { RouteQuery } from "@/lib/graphql/types";
 import { getMenuLinkByURI } from "@/data/drupal/primary-navigation";
 import type { Link } from "@/lib/graphql/schema-types";
 import { Metadata } from "next";
-import { cache } from "react";
+import { cacheTag } from "next/cache";
+import { getEntityCacheTag } from "@/lib/cache-tags";
 
 export type Route = NonNullable<RouteQuery["route"]>;
 
@@ -163,7 +164,15 @@ const ROUTE_REDIRECT_FRAGMENT = gql(/* gql */ `
   }
 `);
 
-async function retrieveRoute(url: string) {
+/**
+ * Looks up the Drupal route for a path.
+ *
+ * The result is cached and tagged with the entity it points to (e.g. `NodePage-123`), so revalidating an entity's tag
+ * also refreshes the route lookup and metadata for its page. In draft mode the cache is bypassed.
+ */
+export async function getRoute(url: string) {
+  "use cache";
+
   const client = getClient();
   const showUnpublished = await showUnpublishedContent();
 
@@ -207,10 +216,14 @@ async function retrieveRoute(url: string) {
     }
   }
 
-  return _getRoute(showUnpublished ?? false);
-}
+  const route = await _getRoute(showUnpublished ?? false);
 
-export const getRoute = cache(retrieveRoute);
+  if (route?.__typename === "RouteInternal" && route.entity && "id" in route.entity) {
+    cacheTag(getEntityCacheTag(route.entity.__typename, route.entity.id));
+  }
+
+  return route;
+}
 
 export async function getRouteMetadata(url: string): Promise<Metadata> {
   const route = await getRoute(url);
