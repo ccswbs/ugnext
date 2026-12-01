@@ -20,6 +20,8 @@ import { CustomFooter } from "@/components/server/custom-footer";
 import React from "react";
 import { ContentNode } from "@/data/drupal/nodes/content-node";
 import { cacheTag } from "next/cache";
+import { DraftModeSiteButton } from "@/components/client/draft-mode/draft-mode-site-button";
+import { DraftModeRevalidateButton } from "@/components/client/draft-mode/draft-mode-revalidate-button";
 
 async function getUndergraduateAdmissionLocations() {
   const locationsDrupal = await getUndergraduateAdmissionLocationsDrupal();
@@ -58,6 +60,13 @@ export default async function ProgramsUndergraduateRequirements() {
   return (
     <Layout>
       <Header primaryNavigation={primaryNavigation}></Header>
+
+      {primaryNavigation && <DraftModeSiteButton primaryNavigation={primaryNavigation} />}
+      <DraftModeRevalidateButton
+        tag={UndergraduateRequirementNode.typename}
+        label="Rebuild All Requirements Pages"
+        successMessage="Rebuilt all undergraduate admission requirements pages successfully!"
+      />
 
       <LayoutContent>
         <Grid

@@ -32,6 +32,8 @@ import { slugify } from "@/lib/string-utils";
 import { CustomFooter } from "@/components/server/custom-footer";
 import { ContentNode } from "@/data/drupal/nodes/content-node";
 import { cacheTag } from "next/cache";
+import { DraftModeSiteButton } from "@/components/client/draft-mode/draft-mode-site-button";
+import { DraftModeRevalidateButton } from "@/components/client/draft-mode/draft-mode-revalidate-button";
 import Loading from "@/app/loading";
 
 type Props = {
@@ -165,6 +167,13 @@ async function RequirementsPage({
   return (
     <Layout>
       <Header primaryNavigation={primaryNavigation}></Header>
+
+      {primaryNavigation && <DraftModeSiteButton primaryNavigation={primaryNavigation} />}
+      <DraftModeRevalidateButton
+        tag={UndergraduateRequirementNode.typename}
+        label="Rebuild All Requirements Pages"
+        successMessage="Rebuilt all undergraduate admission requirements pages successfully!"
+      />
 
       <LayoutContent className="pb-8">
         <Grid

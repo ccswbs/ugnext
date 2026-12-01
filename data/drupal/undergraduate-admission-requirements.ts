@@ -312,7 +312,11 @@ export class UndergraduateRequirementNode extends ContentNode {
     location?: UndergraduateAdmissionLocation;
     program?: UndergraduateProgram;
   } = {}) {
-    return getRequirementPageContent(studentType?.name ?? null, location?.name ?? null, program?.id ?? null);
+    return getRequirementPageContent(
+      studentType ? { id: studentType.id, name: studentType.name } : null,
+      location?.name ?? null,
+      program?.id ?? null
+    );
   }
 
   /**
@@ -323,14 +327,63 @@ export class UndergraduateRequirementNode extends ContentNode {
   }
 
   /**
-   * The requirement's own tag and the `NodeUndergraduateRequirement` list tag. Every requirements page lookup carries
-   * the list tag, so saving any requirement refreshes every requirements page.
+   * The tags to revalidate when a requirement changes: its own tag, which every page built from it carries, plus a tag
+   * that reaches the pages it should now be part of.
    *
-   * Narrower tags (by student type, location and program) aren't used, because a requirement with an empty field
-   * applies to every value of it, and locations may match by parent term.
+   * Every page lookup has a program and a student type, so a requirement for a program refreshes that program's pages
+   * (`NodeUndergraduateRequirement:NodeUndergraduateProgram-12`), else one for a student type refreshes that type's
+   * pages. A requirement for neither applies broadly, so it refreshes every requirements page through the
+   * `NodeUndergraduateRequirement` list tag. Locations aren't used, since they can match through parent terms.
+   *
+   * This can still miss a page, e.g. when a requirement moves between programs. The draft mode "Rebuild All
+   * Requirements Pages" button revalidates the list tag to cover that.
    */
   static async getRevalidationTags(id: string) {
-    return ContentNode.baseRevalidationTags(UndergraduateRequirementNode.typename, id);
+    const typename = UndergraduateRequirementNode.typename;
+    const tags = [ContentNode.getEntityCacheTag(typename, id)];
+
+    const { data, error } = await query({
+      query: gql(/* gql */ `
+        query UndergraduateRequirementRevalidationTerms($id: ID!) {
+          nodeUndergraduateRequirement(id: $id) {
+            type {
+              __typename
+              id
+            }
+            program {
+              __typename
+              ... on NodeUndergraduateProgram {
+                id
+              }
+            }
+          }
+        }
+      `),
+      variables: { id },
+    });
+
+    if (error) {
+      console.error(`GraphQL Error: failed to retrieve terms for undergraduate requirement ${id}:\n\t${error}\n`);
+    }
+
+    const requirement = data?.nodeUndergraduateRequirement;
+
+    if (!requirement) {
+      // Deleted, or Drupal failed. Refresh every requirements page to be safe.
+      return [...tags, typename];
+    }
+
+    const programs = (requirement.program ?? []).filter((program) => "id" in program);
+
+    if (programs.length > 0) {
+      return [...tags, ...ContentNode.termTags(programs, typename)];
+    }
+
+    if (requirement.type && requirement.type.length > 0) {
+      return [...tags, ...ContentNode.termTags(requirement.type, typename)];
+    }
+
+    return [...tags, typename];
   }
 }
 
@@ -373,15 +426,33 @@ async function getRequirementIDs(studentType: string | null, location: string | 
 }
 
 /**
- * Cached page content for `UndergraduateRequirementNode.getPageContent`. Tagged with the `NodeUndergraduateRequirement`
- * list tag, and with each requirement's own tag through `fetch`.
+ * Cached page content for `UndergraduateRequirementNode.getPageContent`.
+ *
+ * Tagged with each requirement's own tag (through `fetch`), a scoped tag for the student type and program (e.g.
+ * `NodeUndergraduateRequirement:NodeUndergraduateProgram-12`) so new requirements for them show up, and the
+ * `NodeUndergraduateRequirement` list tag, which refreshes every requirements page.
  */
-async function getRequirementPageContent(studentType: string | null, location: string | null, program: string | null) {
+async function getRequirementPageContent(
+  studentType: { id: string; name: string } | null,
+  location: string | null,
+  program: string | null
+) {
   "use cache";
 
-  cacheTag(UndergraduateRequirementNode.typename);
+  const typename = UndergraduateRequirementNode.typename;
 
-  const ids = await getRequirementIDs(studentType, location, program);
+  cacheTag(
+    typename,
+    ...ContentNode.termTags(
+      [
+        ...(studentType ? [{ __typename: "TermUndergraduateStudentType", id: studentType.id }] : []),
+        ...(program ? [{ __typename: "NodeUndergraduateProgram", id: program }] : []),
+      ],
+      typename
+    )
+  );
+
+  const ids = await getRequirementIDs(studentType?.name ?? null, location, program);
   const requirements = (await Promise.all(ids.map((id) => UndergraduateRequirementNode.fetch(id))))
     .filter((requirement) => requirement !== null)
     .sort((a, b) => a.rank - b.rank);
