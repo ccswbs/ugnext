@@ -12,6 +12,7 @@ import { WidgetSelector } from "@/components/client/widgets/widget-selector";
 import React from "react";
 import { CustomFooter } from "@/components/server/custom-footer";
 import { cacheTag } from "next/cache";
+import { DraftModeSiteButton } from "@/components/client/draft-mode/draft-mode-site-button";
 
 export type BasicPageProps = {
   page: ProcessedBasicPage;
@@ -95,8 +96,7 @@ export async function BasicPage({ page, pre, post }: BasicPageProps) {
     <Layout>
       <Header primaryNavigation={page.primaryNavigation}></Header>
 
-      {/* TODO: Re-enable this once caching for linked revalidation is fixed. */ }
-      {/* {page.primaryNavigation && <DraftModeSiteButton primaryNavigation={page.primaryNavigation} />} */}
+      {page.primaryNavigation && <DraftModeSiteButton primaryNavigation={page.primaryNavigation} />}
 
       <LayoutContent container={false}>
         <PageHero content={page} breadcrumbs={breadcrumbs} />

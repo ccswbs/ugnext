@@ -4,8 +4,7 @@ import { showUnpublishedContent } from "@/lib/show-unpublished-content";
 import type { NewsFragment, NewsWithoutContentFragment } from "@/lib/graphql/types";
 import { ProcessedWidget, WidgetProcessor } from "@/data/drupal/widgets";
 import { cacheLife, cacheTag } from "next/cache";
-import { getEntityCacheTag } from "@/lib/cache-tags";
-import { ContentNode, type Breadcrumb, type ContentNodeClass } from "@/data/drupal/nodes/content-node";
+import { ContentNode, type Breadcrumb, type PageNodeClass } from "@/data/drupal/nodes/content-node";
 
 export const NEWS_WITHOUT_CONTENT = gql(/* gql */ `
   fragment NewsWithoutContent on NodeNews {
@@ -247,7 +246,7 @@ export class NewsNode extends ContentNode {
     if (!article) {
       // Covers missing articles, unpublished articles and Drupal errors. Keep these briefly so an article that is
       // published or recovers shows up soon, even without a revalidation.
-      cacheTag(getEntityCacheTag(NewsNode.typename, id));
+      cacheTag(ContentNode.getEntityCacheTag(NewsNode.typename, id));
       cacheLife("minutes");
       return null;
     }
@@ -261,7 +260,7 @@ export class NewsNode extends ContentNode {
    */
   static getCacheTags(article: FullNewsArticle) {
     return [
-      getEntityCacheTag(article.__typename, article.id),
+      ContentNode.getEntityCacheTag(article.__typename, article.id),
       ...ContentNode.primaryNavigationTags(article.primaryNavigation),
       ...article.relatedCacheTags,
     ];
@@ -415,7 +414,7 @@ export class NewsNode extends ContentNode {
   }
 }
 
-NewsNode satisfies ContentNodeClass<FullNewsArticle>;
+NewsNode satisfies PageNodeClass<FullNewsArticle>;
 
 /**
  * Cached search behind `NewsNode.search`.
@@ -430,9 +429,9 @@ async function searchNews(options: NewsSearchOptions) {
   const { query, page = 0, pageSize = 20, units, categories, tags } = options;
 
   const termTags = [
-    ...(units ?? []).map((id) => getEntityCacheTag("TermUnit", id)),
-    ...(categories ?? []).map((id) => getEntityCacheTag("TermNewsCategory", id)),
-    ...(tags ?? []).map((id) => getEntityCacheTag("TermTag", id)),
+    ...(units ?? []).map((id) => ContentNode.getEntityCacheTag("TermUnit", id)),
+    ...(categories ?? []).map((id) => ContentNode.getEntityCacheTag("TermNewsCategory", id)),
+    ...(tags ?? []).map((id) => ContentNode.getEntityCacheTag("TermTag", id)),
   ];
 
   cacheTag(...(termTags.length > 0 ? termTags : [NewsNode.typename]));
@@ -536,7 +535,7 @@ async function searchNews(options: NewsSearchOptions) {
   }
 
   if (results.length > 0) {
-    cacheTag(...results.map((result) => getEntityCacheTag(result.__typename, result.id)));
+    cacheTag(...results.map((result) => ContentNode.getEntityCacheTag(result.__typename, result.id)));
   }
 
   return {

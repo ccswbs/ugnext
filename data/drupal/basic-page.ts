@@ -2,9 +2,8 @@ import { gql } from "@/lib/graphql";
 import { showUnpublishedContent } from "@/lib/show-unpublished-content";
 import { getClient, handleGraphQLError, query } from "@/lib/apollo";
 import { cacheLife, cacheTag } from "next/cache";
-import { getEntityCacheTag } from "@/lib/cache-tags";
 import { ProcessedWidget, WidgetProcessor } from "@/data/drupal/widgets";
-import { ContentNode, type Breadcrumb, type ContentNodeClass } from "@/data/drupal/nodes/content-node";
+import { ContentNode, type Breadcrumb, type PageNodeClass } from "@/data/drupal/nodes/content-node";
 import { getRouteBreadcrumbs } from "@/data/drupal/route";
 import type { BasicPageFragment } from "@/lib/graphql/types";
 
@@ -139,7 +138,7 @@ export class BasicPageNode extends ContentNode {
     if (!page) {
       // Covers missing pages, unpublished pages and Drupal errors. Keep these briefly so a page that is published
       // or recovers shows up soon, even without a revalidation.
-      cacheTag(getEntityCacheTag(BasicPageNode.typename, id));
+      cacheTag(ContentNode.getEntityCacheTag(BasicPageNode.typename, id));
       cacheLife("minutes");
       return null;
     }
@@ -154,7 +153,7 @@ export class BasicPageNode extends ContentNode {
    */
   static getCacheTags(page: ProcessedBasicPage) {
     return [
-      getEntityCacheTag(page.__typename, page.id),
+      ContentNode.getEntityCacheTag(page.__typename, page.id),
       ...ContentNode.primaryNavigationTags(page.primaryNavigation),
       ...page.relatedCacheTags,
     ];
@@ -228,4 +227,4 @@ export class BasicPageNode extends ContentNode {
   }
 }
 
-BasicPageNode satisfies ContentNodeClass<ProcessedBasicPage>;
+BasicPageNode satisfies PageNodeClass<ProcessedBasicPage>;

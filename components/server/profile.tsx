@@ -5,6 +5,7 @@ import { Header } from "@/components/server/header";
 import { ProfileNode } from "@/data/drupal/profile";
 import type { ProfileFragment } from "@/lib/graphql/types";
 import { cacheTag } from "next/cache";
+import { DraftModeSiteButton } from "@/components/client/draft-mode/draft-mode-site-button";
 import { HtmlParser } from "@/components/client/html-parser";
 import { Link } from "@uoguelph/react-components/link";
 import { Breadcrumbs } from "@/components/server/breadcrumbs";
@@ -57,6 +58,8 @@ export async function Profile({ profile, pre, post }: ProfileProps) {
   return (
     <Layout>
       <Header primaryNavigation={content.primaryNavigation}></Header>
+
+      {profile.primaryNavigation && <DraftModeSiteButton primaryNavigation={profile.primaryNavigation} />}
 
       <LayoutContent container={false}>
         <Breadcrumbs items={breadcrumbs} />

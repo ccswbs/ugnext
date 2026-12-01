@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { getEntityCacheTag } from "@/lib/cache-tags";
 import { gql } from "@/lib/graphql";
 
 /**
@@ -35,10 +34,12 @@ export type ContentNodeData = {
 };
 
 /**
- * The static side of a content node class, e.g. `BasicPageNode`.
+ * The static side of a content node class, e.g. `CustomFooterNode`. Covers every node type, including ones that are
+ * only shown inside other pages. Node types with their own page implement `PageNodeClass` instead.
  *
  * TypeScript has no `abstract static`, so each subclass checks itself against this with
- * `BasicPageNode satisfies ContentNodeClass<ProcessedBasicPage>;`. A missing or mistyped method is then a type error.
+ * `CustomFooterNode satisfies ContentNodeClass<ProcessedCustomFooter>;`. A missing or mistyped method is then a type
+ * error.
  */
 export interface ContentNodeClass<TData extends ContentNodeData> {
   /** The node's GraphQL typename, e.g. `NodePage`. Also used as the cache tag for lists of this type. */
@@ -61,7 +62,13 @@ export interface ContentNodeClass<TData extends ContentNodeData> {
    * full `load`.
    */
   getRevalidationTags(id: string): Promise<string[]>;
+}
 
+/**
+ * The static side of a node type with its own page, e.g. `BasicPageNode`. Checked with
+ * `BasicPageNode satisfies PageNodeClass<ProcessedBasicPage>;`.
+ */
+export interface PageNodeClass<TData extends ContentNodeData> extends ContentNodeClass<TData> {
   /** The node's breadcrumbs, not including the home link. Types without breadcrumbs return an empty list. */
   getBreadcrumbs(data: TData): Promise<Breadcrumb[]>;
 
@@ -91,10 +98,27 @@ type PagedPaths = {
  */
 export abstract class ContentNode {
   /**
-   * Cache tags for taxonomy terms, e.g. `TermUnit-12`. Terms without an id are skipped.
+   * The cache tag for a Drupal entity, e.g. `NodePage-123`.
+   *
+   * Use it with `cacheTag()` inside a `"use cache"` scope, and pass the same tag to `/api/revalidate?tags=` to
+   * refresh every cache entry that rendered the entity.
    */
-  static termTags(terms: readonly { __typename: string; id?: string | null }[]) {
-    return terms.filter((term) => term.id).map((term) => getEntityCacheTag(term.__typename, term.id as string));
+  static getEntityCacheTag(typename: string, id: string | number) {
+    return `${typename}-${id}`;
+  }
+
+  /**
+   * Cache tags for taxonomy terms, e.g. `TermUnit-12`. Terms without an id are skipped.
+   *
+   * With a `scope`, the tags are limited to one node type's lookups, e.g. `NodeCustomFooter:TermUnit-12`. Use a scope
+   * when the entries depending on the terms are whole pages, so that saving an unrelated node with the same term (say,
+   * a news article in that unit) doesn't refresh them.
+   */
+  static termTags(terms: readonly { __typename: string; id?: string | null }[], scope?: string) {
+    return terms
+      .filter((term) => term.id)
+      .map((term) => ContentNode.getEntityCacheTag(term.__typename, term.id as string))
+      .map((tag) => (scope ? `${scope}:${tag}` : tag));
   }
 
   /**
@@ -147,14 +171,14 @@ export abstract class ContentNode {
    * primary navigation refreshes every node that uses it. Empty if the node has none.
    */
   static primaryNavigationTags(primaryNavigation?: { __typename: string; id: string } | null) {
-    return primaryNavigation ? [getEntityCacheTag(primaryNavigation.__typename, primaryNavigation.id)] : [];
+    return primaryNavigation ? [ContentNode.getEntityCacheTag(primaryNavigation.__typename, primaryNavigation.id)] : [];
   }
 
   /**
    * The revalidation tags every node has: its own tag (e.g. `NodeNews-123`) and its type's list tag (e.g. `NodeNews`).
    */
   static baseRevalidationTags(typename: string, id: string) {
-    return [getEntityCacheTag(typename, id), typename];
+    return [ContentNode.getEntityCacheTag(typename, id), typename];
   }
 
   /**

@@ -6,7 +6,7 @@ import { getMenuLinkByURI } from "@/data/drupal/primary-navigation";
 import type { Link } from "@/lib/graphql/schema-types";
 import { Metadata } from "next";
 import { cacheTag } from "next/cache";
-import { getEntityCacheTag } from "@/lib/cache-tags";
+import { ContentNode } from "@/data/drupal/nodes/content-node";
 
 export type Route = NonNullable<RouteQuery["route"]>;
 
@@ -202,7 +202,7 @@ export async function getRoute(url: string) {
   const route = await loadRoute(url);
 
   if (route?.__typename === "RouteInternal" && route.entity && "id" in route.entity) {
-    cacheTag(getEntityCacheTag(route.entity.__typename, route.entity.id));
+    cacheTag(ContentNode.getEntityCacheTag(route.entity.__typename, route.entity.id));
   }
 
   return route;

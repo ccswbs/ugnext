@@ -1,7 +1,7 @@
 import { loadRoute } from "@/data/drupal/route";
 import { getContentNode } from "@/data/drupal/nodes";
-import { getEntityCacheTag } from "@/lib/cache-tags";
 import type { NodeUnion } from "@/lib/graphql/schema-types";
+import { ContentNode } from "@/data/drupal/nodes/content-node";
 
 /**
  * Every node type. Used when a path no longer resolves (e.g. its node was deleted) and the node's type is unknown.
@@ -67,7 +67,7 @@ export async function getCacheTagsToRevalidate(path: string): Promise<string[]> 
 
   // Types without a node class (including terms) get their own tag and their type's list tag.
   if (!node) {
-    return [getEntityCacheTag(typename, id), typename];
+    return [ContentNode.getEntityCacheTag(typename, id), typename];
   }
 
   return node.getRevalidationTags(id);

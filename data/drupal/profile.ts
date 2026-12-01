@@ -4,8 +4,7 @@ import { getClient, handleGraphQLError } from "@/lib/apollo";
 import type { FullProfile } from "@/lib/types";
 import type { PartialProfileFragment, ProfileFragment, ProfileTypeFragment } from "@/lib/graphql/types";
 import { cacheLife, cacheTag } from "next/cache";
-import { getEntityCacheTag } from "@/lib/cache-tags";
-import { ContentNode, type Breadcrumb, type ContentNodeClass } from "@/data/drupal/nodes/content-node";
+import { ContentNode, type Breadcrumb, type PageNodeClass } from "@/data/drupal/nodes/content-node";
 import { getRouteBreadcrumbs } from "@/data/drupal/route";
 
 // GraphQL Response Types
@@ -278,7 +277,7 @@ export class ProfileNode extends ContentNode {
     if (!profile) {
       // Covers missing and unpublished profiles. Keep these briefly so a profile that is published shows up soon,
       // even without a revalidation.
-      cacheTag(getEntityCacheTag(ProfileNode.typename, id));
+      cacheTag(ContentNode.getEntityCacheTag(ProfileNode.typename, id));
       cacheLife("minutes");
       return null;
     }
@@ -292,7 +291,7 @@ export class ProfileNode extends ContentNode {
    */
   static getCacheTags(profile: ProfileFragment) {
     return [
-      getEntityCacheTag(profile.__typename, profile.id),
+      ContentNode.getEntityCacheTag(profile.__typename, profile.id),
       ...ContentNode.primaryNavigationTags(profile.primaryNavigation),
     ];
   }
@@ -458,7 +457,7 @@ export class ProfileNode extends ContentNode {
   }
 }
 
-ProfileNode satisfies ContentNodeClass<ProfileFragment>;
+ProfileNode satisfies PageNodeClass<ProfileFragment>;
 
 /**
  * Cached search behind `ProfileNode.search`. Only call it with validated, normalized options: the cache key comes
@@ -472,8 +471,8 @@ async function searchProfiles(options: ProfileSearchOptions) {
   const { page, pageSize, queryByName, queryByResearchArea, units, types, isAcceptingGraduateStudents } = options;
 
   const termTags = [
-    ...units.map((id) => getEntityCacheTag("TermUnit", id)),
-    ...types.map((id) => getEntityCacheTag("TermProfileType", id)),
+    ...units.map((id) => ContentNode.getEntityCacheTag("TermUnit", id)),
+    ...types.map((id) => ContentNode.getEntityCacheTag("TermProfileType", id)),
   ];
 
   cacheTag(...(termTags.length > 0 ? termTags : [ProfileNode.typename]));
@@ -571,7 +570,7 @@ async function searchProfiles(options: ProfileSearchOptions) {
   }
 
   if (results.length > 0) {
-    cacheTag(...results.map((result) => getEntityCacheTag(result.__typename, result.id)));
+    cacheTag(...results.map((result) => ContentNode.getEntityCacheTag(result.__typename, result.id)));
   }
 
   return {

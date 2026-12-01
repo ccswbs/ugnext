@@ -4,7 +4,7 @@ import { BasicPage } from "@/components/server/basic-page";
 import { Profile } from "@/components/server/profile";
 import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { BasicPageNode } from "@/data/drupal/basic-page";
-import { getContentNode } from "@/data/drupal/nodes";
+import { getPageNode } from "@/data/drupal/nodes";
 import { NewsNode } from "@/data/drupal/news";
 import { ProfileNode } from "@/data/drupal/profile";
 import { News } from "@/components/server/news";
@@ -40,7 +40,9 @@ export async function generateStaticParams() {
       throw error;
     }
     // If Drupal can't provide the list of paths, skip prebuilding and let pages render on demand instead of failing the build.
-    console.error(`GraphQL Error: failed to retrieve basic page paths, pages will be rendered on demand:\n\t${error}\n`);
+    console.error(
+      `GraphQL Error: failed to retrieve basic page paths, pages will be rendered on demand:\n\t${error}\n`
+    );
     return fallback;
   }
 }
@@ -49,7 +51,7 @@ export async function generateMetadata({ params }: Props, parent: ResolvingMetad
   const { slug } = await params;
   const url = "/" + slug.join("/");
   const route = await getRoute(url);
-  const node = route?.__typename === "RouteInternal" && route.entity ? getContentNode(route.entity.__typename) : undefined;
+  const node = route?.__typename === "RouteInternal" && route.entity ? getPageNode(route.entity.__typename) : undefined;
 
   // Content types with a node class provide their own metadata. The rest still come from the route query.
   if (node && route?.__typename === "RouteInternal" && route.entity && "id" in route.entity) {

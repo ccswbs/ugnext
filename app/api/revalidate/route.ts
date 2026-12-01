@@ -39,8 +39,10 @@ async function revalidate(paths: string[] = [], tags: string[] = []) {
     }
   }
 
+  // Expire immediately rather than stale-while-revalidate, so editors see their change on the first reload instead of
+  // the second.
   for (const tag of tags) {
-    revalidateTag(tag, "max");
+    revalidateTag(tag, { expire: 0 });
   }
 
   for (const path of paths) {

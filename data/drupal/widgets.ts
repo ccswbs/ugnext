@@ -27,11 +27,11 @@ import {
   TestimonialFragment,
   TestimonialSliderFragment,
 } from "@/lib/graphql/types";
-import { getTestimonialByTag } from "@/data/drupal/testimonial";
+import { TestimonialNode } from "@/data/drupal/testimonial";
 import { NewsNode } from "@/data/drupal/news";
-import { getEntityCacheTag } from "@/lib/cache-tags";
 import { GraduateProgramVariant } from "@/lib/types/graduate-program-variant";
 import { parseGraduateProgramVariant } from "@/data/drupal/graduate-program";
+import { ContentNode } from "@/data/drupal/nodes/content-node";
 
 export const ACCORDION_FRAGMENT = gql(/* gql */ `
   fragment Accordion on ParagraphAccordionSection {
@@ -659,15 +659,15 @@ export class WidgetProcessor {
 
       allArticles.push(article);
       this.excludeNewsArticles.add(article.id);
-      this.cacheTags.add(getEntityCacheTag(NewsNode.typename, article.id));
+      this.cacheTags.add(ContentNode.getEntityCacheTag(NewsNode.typename, article.id));
     }
 
     // When the widget fills up from a search, a new article matching its filters could change what it shows.
     if (articlesNeeded > 0 && allArticles.length < data.count) {
       const filterTags = [
-        ...units.map((id) => getEntityCacheTag("TermUnit", id)),
-        ...categories.map((id) => getEntityCacheTag("TermNewsCategory", id)),
-        ...tags.map((id) => getEntityCacheTag("TermTag", id)),
+        ...units.map((id) => ContentNode.getEntityCacheTag("TermUnit", id)),
+        ...categories.map((id) => ContentNode.getEntityCacheTag("TermNewsCategory", id)),
+        ...tags.map((id) => ContentNode.getEntityCacheTag("TermTag", id)),
       ];
 
       for (const tag of filterTags.length > 0 ? filterTags : [NewsNode.typename]) {
@@ -698,7 +698,7 @@ export class WidgetProcessor {
 
         allArticles.push(article);
         this.excludeNewsArticles.add(article.id);
-        this.cacheTags.add(getEntityCacheTag(NewsNode.typename, article.id));
+        this.cacheTags.add(ContentNode.getEntityCacheTag(NewsNode.typename, article.id));
         articlesNeeded--;
       }
 
@@ -722,6 +722,13 @@ export class WidgetProcessor {
       return false;
     }) as TestimonialFragment[];
 
+    // Tag every testimonial the slider names, including unpublished ones, so publishing one refreshes the page.
+    for (const testimonial of data.byTitle ?? []) {
+      if (testimonial.__typename === "NodeTestimonial") {
+        this.cacheTags.add(ContentNode.getEntityCacheTag(testimonial.__typename, testimonial.id));
+      }
+    }
+
     const tags =
       data.byTags
         ?.map((tag) => (tag.__typename === "TermTag" ? tag.id : null))
@@ -738,7 +745,11 @@ export class WidgetProcessor {
       };
     }
 
-    const byTags = await getTestimonialByTag(tags);
+    const byTags = await TestimonialNode.search({ tags });
+
+    for (const tag of TestimonialNode.getSearchCacheTags(tags, byTags)) {
+      this.cacheTags.add(tag);
+    }
 
     if (byTitle.length === 0 && byTags.length === 0) {
       return null;

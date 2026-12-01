@@ -17,6 +17,7 @@ import { NewsTimeEstimate } from "@/components/client/news/news-time-estimate";
 import { ProcessedWidget } from "@/data/drupal/widgets";
 import { NewsShare } from "@/components/client/news/news-share";
 import { cacheTag } from "next/cache";
+import { DraftModeSiteButton } from "@/components/client/draft-mode/draft-mode-site-button";
 
 function NewsBreadcrumbs({ items }: { items: BreadcrumbData[] }) {
   return (
@@ -179,6 +180,8 @@ export async function News({ article }: { article: FullNewsArticle }) {
   return (
     <Layout>
       <Header primaryNavigation={article.primaryNavigation}></Header>
+
+      {article.primaryNavigation && <DraftModeSiteButton primaryNavigation={article.primaryNavigation} />}
 
       <NewsBreadcrumbs items={breadcrumbs} />
 
