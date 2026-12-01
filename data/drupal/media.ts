@@ -1,3 +1,4 @@
+import { cacheLife, cacheTag } from "next/cache";
 import { gql } from "@/lib/graphql";
 import { showUnpublishedContent } from "@/lib/show-unpublished-content";
 import { getClient } from "@/lib/apollo";
@@ -55,29 +56,32 @@ export const REMOTE_VIDEO_FRAGMENT = gql(/* gql */ `
   }
 `);
 
+/**
+ * The file URL for a media entity by id, or `null` if there's none. Cached and tagged with the media's tag (e.g.
+ * `MediaImage-12`), so revalidating the media refreshes it. Misses are kept briefly, so new media shows up soon.
+ */
 export async function getMediaPathById(id: string) {
-  const showUnpublished = await showUnpublishedContent();
-  const query = getClient().query;
-  const mediaQuery = gql(/* gql */ `
-    query MediaPath($id: ID!, $revision: ID = "current") {
-      mediaFile(id: $id, revision: $revision) {
-        file {
-          url
-        }
-      }
-      mediaImage(id: $id, revision: $revision) {
-        image {
-          url
-        }
-      }
-      mediaRemoteVideo(id: $id, revision: $revision) {
-        url
-      }
-    }
-  `);
+  "use cache";
 
-  const { data } = await query({
-    query: mediaQuery,
+  const showUnpublished = await showUnpublishedContent();
+  const { data } = await getClient().query({
+    query: gql(/* gql */ `
+      query MediaPath($id: ID!, $revision: ID = "current") {
+        mediaFile(id: $id, revision: $revision) {
+          file {
+            url
+          }
+        }
+        mediaImage(id: $id, revision: $revision) {
+          image {
+            url
+          }
+        }
+        mediaRemoteVideo(id: $id, revision: $revision) {
+          url
+        }
+      }
+    `),
     variables: {
       id: id,
       revision: showUnpublished ? "latest" : "current",
@@ -85,12 +89,21 @@ export async function getMediaPathById(id: string) {
   });
 
   if (data?.mediaFile) {
+    cacheTag(`MediaFile-${id}`);
     return data.mediaFile.file.url;
-  } else if (data?.mediaImage) {
-    return data.mediaImage.image.url;
-  } else if (data?.mediaRemoteVideo) {
-    return data.mediaRemoteVideo.url;
-  } else {
-    return null;
   }
+
+  if (data?.mediaImage) {
+    cacheTag(`MediaImage-${id}`);
+    return data.mediaImage.image.url;
+  }
+
+  if (data?.mediaRemoteVideo) {
+    cacheTag(`MediaRemoteVideo-${id}`);
+    return data.mediaRemoteVideo.url;
+  }
+
+  cacheTag(`MediaFile-${id}`, `MediaImage-${id}`, `MediaRemoteVideo-${id}`);
+  cacheLife("minutes");
+  return null;
 }
