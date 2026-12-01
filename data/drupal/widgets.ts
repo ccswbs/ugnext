@@ -765,6 +765,11 @@ export class WidgetProcessor {
   private async processProfileCard(data: ProfileCardFragment) {
     const profile = data.profileInfo;
 
+    // Tag the profile even when unpublished, so publishing it refreshes the page.
+    if (profile?.__typename === "NodeProfile") {
+      this.cacheTags.add(ContentNode.getEntityCacheTag(profile.__typename, profile.id));
+    }
+
     if (profile?.__typename === "NodeProfile" && !profile.status && !this.draft) {
       return null;
     }
@@ -774,6 +779,15 @@ export class WidgetProcessor {
 
   private async processGraduateProgramSummary(data: GraduateProgramSummaryFragment) {
     const variant = data.graduateProgramVariation;
+
+    // Tag the variant (even when unpublished, so publishing it refreshes the page) and the program it's grouped under.
+    if (variant?.__typename === "NodeGraduateProgramVariant") {
+      this.cacheTags.add(ContentNode.getEntityCacheTag(variant.__typename, variant.id));
+
+      if (variant.graduateProgramGrouping?.id) {
+        this.cacheTags.add(ContentNode.getEntityCacheTag("TermGraduateProgram", variant.graduateProgramGrouping.id));
+      }
+    }
 
     if (variant?.__typename === "NodeGraduateProgramVariant" && !variant?.status && !this.draft) {
       return null;
