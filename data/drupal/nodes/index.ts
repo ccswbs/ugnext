@@ -5,6 +5,7 @@ import { ProfileNode } from "@/data/drupal/profile";
 import { LegacyNewsNode } from "@/data/drupal/legacy-news";
 import { CustomFooterNode } from "@/data/drupal/custom-footer";
 import { TestimonialNode } from "@/data/drupal/testimonial";
+import { UndergraduateRequirementNode } from "@/data/drupal/undergraduate-admission-requirements";
 
 /**
  * Node classes for types with their own page, keyed by GraphQL typename.
@@ -23,6 +24,7 @@ export const CONTENT_NODES = {
   ...PAGE_NODES,
   [CustomFooterNode.typename]: CustomFooterNode,
   [TestimonialNode.typename]: TestimonialNode,
+  [UndergraduateRequirementNode.typename]: UndergraduateRequirementNode,
 } as const;
 
 export type ContentNodeTypename = keyof typeof CONTENT_NODES;

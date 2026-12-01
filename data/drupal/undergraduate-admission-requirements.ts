@@ -12,6 +12,8 @@ import { getRoute } from "@/data/drupal/route";
 import { UndergraduateProgram } from "@/data/drupal/undergraduate-program";
 import { showUnpublishedContent } from "@/lib/show-unpublished-content";
 import { getPrimaryNavigation } from "@/data/drupal/primary-navigation";
+import { cacheLife, cacheTag } from "next/cache";
+import { ContentNode, type ContentNodeClass } from "@/data/drupal/nodes/content-node";
 
 export type UndergraduateAdmissionStudentType = UndergraduateAdmissionStudentTypeFragment;
 
@@ -181,6 +183,7 @@ export const UNDERGRADUATE_ADMISSION_REQUIREMENT_SECTION_FRAGMENT = gql(/* gql *
 export const UNDERGRADUATE_ADMISSION_REQUIREMENT_FRAGMENT = gql(/* gql */ `
   fragment UndergraduateAdmissionRequirement on NodeUndergraduateRequirement {
     __typename
+    id
     title
     path
     status
@@ -206,119 +209,6 @@ export type UndergraduateAdmissionRequirement = UndergraduateAdmissionRequiremen
   rank: number;
 };
 
-export async function getUndergraduateAdmissionRequirementIDs(
-  studentType?: UndergraduateAdmissionStudentType,
-  location?: UndergraduateAdmissionLocation,
-  program?: UndergraduateProgram
-) {
-  const { data, error } = await query({
-    query: gql(/* gql */ `
-      query UndergraduateAdmissionRequirementsIDs($studentType: String, $location: String, $program: Float) {
-        undergraduateAdmissionRequirements(
-          filter: { student_type: $studentType, location: $location, program: $program }
-        ) {
-          results {
-            ... on NodeUndergraduateRequirement {
-              id: uuid
-            }
-          }
-        }
-      }
-    `),
-    variables: {
-      studentType: studentType?.name ?? null,
-      location: location?.name ?? null,
-      program: program ? Number.parseFloat(program.id) : null,
-    },
-  });
-
-  if (error) {
-    handleGraphQLError(error);
-  }
-
-  if (!data) {
-    return [];
-  }
-
-  return (
-    data.undergraduateAdmissionRequirements?.results
-      .map((result) => (result.__typename === "NodeUndergraduateRequirement" ? result.id : null))
-      .filter((id) => id !== null) ?? []
-  );
-}
-
-export async function getUndergraduateAdmissionRequirementsByID(ids: string[]) {
-  const showUnpublished = await showUnpublishedContent();
-  const requirementsQuery = gql(/* gql */ `
-    query UndergraduateAdmissionRequirement($id: ID!, $revision: ID!) {
-      nodeUndergraduateRequirement(id: $id, revision: $revision) {
-        ...UndergraduateAdmissionRequirement
-      }
-    }
-  `);
-
-  const requirementPromises = ids.map((id) => {
-    return query({
-      query: requirementsQuery,
-      variables: {
-        id: id,
-        revision: showUnpublished ? "latest" : "current",
-      },
-    });
-  });
-
-  return (
-    (await Promise.all(requirementPromises))
-      // Add the rank to each requirement
-      .map(({ data, error }) => {
-        if (error) {
-          handleGraphQLError(error);
-        }
-
-        if (!data) {
-          return null;
-        }
-
-        let rank = 0;
-        let requirement = data.nodeUndergraduateRequirement;
-
-        if (!requirement) {
-          return null;
-        }
-
-        for (const field of ["type", "location", "program"]) {
-          const value = requirement[field as keyof typeof requirement];
-
-          if (value === null) {
-            rank += 2;
-          }
-
-          if (Array.isArray(value) && value.length > 1) {
-            rank += 1;
-          }
-        }
-
-        return {
-          ...requirement,
-          rank: rank,
-        } as UndergraduateAdmissionRequirement;
-      })
-      // Remove nulls
-      .filter((requirement) => requirement !== null)
-      // Sort by rank
-      .sort((a, b) => a.rank - b.rank)
-  );
-}
-
-export async function getUndergraduateAdmissionRequirements(
-  studentType: UndergraduateAdmissionStudentType,
-  location: UndergraduateAdmissionLocation,
-  program: UndergraduateProgram
-) {
-  const ids = await getUndergraduateAdmissionRequirementIDs(studentType, location, program);
-  return await getUndergraduateAdmissionRequirementsByID(ids);
-}
-
 export type UndergraduateAdmissionRequirementSidebar = NonNullable<UndergraduateAdmissionRequirement["sidebar"]>;
 export type UndergraduateAdmissionRequirementSection = {
   title: string;
@@ -327,9 +217,174 @@ export type UndergraduateAdmissionRequirementSection = {
   subSections: UndergraduateAdmissionRequirementSection[];
 };
 
-async function getUndergraduateAdmissionRequirementPageContentByID(ids: string[]) {
-  const showUnpublished = await showUnpublishedContent();
-  const requirements = await getUndergraduateAdmissionRequirementsByID(ids);
+/** The undergraduate admission primary navigation, shown on every requirements page. */
+export const UNDERGRADUATE_ADMISSION_PRIMARY_NAVIGATION_ID = "499";
+
+/**
+ * Undergraduate admission requirements (`NodeUndergraduateRequirement`). They have no page of their own. Each
+ * requirements page combines every requirement matching a student type, location and program.
+ */
+export class UndergraduateRequirementNode extends ContentNode {
+  static readonly typename = "NodeUndergraduateRequirement";
+
+  /**
+   * Fetches a requirement by its node id, without caching, and ranks it: the more specific a requirement, the lower its
+   * rank. In draft mode, fetches the latest revision and includes unpublished requirements.
+   */
+  static async load(id: string): Promise<UndergraduateAdmissionRequirement | null> {
+    const showUnpublished = await showUnpublishedContent();
+
+    const { data, error } = await query({
+      query: gql(/* gql */ `
+        query UndergraduateAdmissionRequirement($id: ID!, $revision: ID!) {
+          nodeUndergraduateRequirement(id: $id, revision: $revision) {
+            ...UndergraduateAdmissionRequirement
+          }
+        }
+      `),
+      variables: {
+        id: id,
+        revision: showUnpublished ? "latest" : "current",
+      },
+    });
+
+    if (error) {
+      handleGraphQLError(error);
+    }
+
+    const requirement = data?.nodeUndergraduateRequirement;
+
+    if (!requirement) {
+      return null;
+    }
+
+    if (!requirement.status && !showUnpublished) {
+      return null;
+    }
+
+    let rank = 0;
+
+    for (const value of [requirement.type, requirement.location, requirement.program]) {
+      if (value === null) {
+        rank += 2;
+      }
+
+      if (Array.isArray(value) && value.length > 1) {
+        rank += 1;
+      }
+    }
+
+    return { ...requirement, rank };
+  }
+
+  /**
+   * Cached `load`, tagged with the requirement's tag (e.g. `NodeUndergraduateRequirement-123`). In draft mode the
+   * cache is bypassed.
+   */
+  static async fetch(id: string): Promise<UndergraduateAdmissionRequirement | null> {
+    "use cache";
+
+    const requirement = await UndergraduateRequirementNode.load(id);
+
+    if (!requirement) {
+      // Covers missing requirements, unpublished requirements and Drupal errors. Keep these briefly so a requirement
+      // that is published or recovers shows up soon, even without a revalidation.
+      cacheTag(ContentNode.getEntityCacheTag(UndergraduateRequirementNode.typename, id));
+      cacheLife("minutes");
+      return null;
+    }
+
+    cacheTag(...UndergraduateRequirementNode.getCacheTags(requirement));
+    return requirement;
+  }
+
+  /**
+   * The cached content of a requirements page: the sidebar, sections and source requirements combined from every
+   * requirement matching the given student type, location and program. With no filters, returns the general
+   * requirements.
+   */
+  static async getPageContent({
+    studentType,
+    location,
+    program,
+  }: {
+    studentType?: UndergraduateAdmissionStudentType;
+    location?: UndergraduateAdmissionLocation;
+    program?: UndergraduateProgram;
+  } = {}) {
+    return getRequirementPageContent(studentType?.name ?? null, location?.name ?? null, program?.id ?? null);
+  }
+
+  /**
+   * The requirement's own tag, e.g. `NodeUndergraduateRequirement-123`.
+   */
+  static getCacheTags(requirement: UndergraduateAdmissionRequirement) {
+    return [ContentNode.getEntityCacheTag(requirement.__typename, requirement.id)];
+  }
+
+  /**
+   * The requirement's own tag and the `NodeUndergraduateRequirement` list tag. Every requirements page lookup carries
+   * the list tag, so saving any requirement refreshes every requirements page.
+   *
+   * Narrower tags (by student type, location and program) aren't used, because a requirement with an empty field
+   * applies to every value of it, and locations may match by parent term.
+   */
+  static async getRevalidationTags(id: string) {
+    return ContentNode.baseRevalidationTags(UndergraduateRequirementNode.typename, id);
+  }
+}
+
+UndergraduateRequirementNode satisfies ContentNodeClass<UndergraduateAdmissionRequirement>;
+
+/**
+ * The node ids of requirements matching the filters, without caching.
+ */
+async function getRequirementIDs(studentType: string | null, location: string | null, program: string | null) {
+  const { data, error } = await query({
+    query: gql(/* gql */ `
+      query UndergraduateAdmissionRequirementsIDs($studentType: String, $location: String, $program: Float) {
+        undergraduateAdmissionRequirements(
+          filter: { student_type: $studentType, location: $location, program: $program }
+        ) {
+          results {
+            ... on NodeUndergraduateRequirement {
+              id
+            }
+          }
+        }
+      }
+    `),
+    variables: {
+      studentType,
+      location,
+      program: program ? Number.parseFloat(program) : null,
+    },
+  });
+
+  if (error) {
+    handleGraphQLError(error);
+  }
+
+  return (
+    data?.undergraduateAdmissionRequirements?.results
+      .map((result) => (result.__typename === "NodeUndergraduateRequirement" ? result.id : null))
+      .filter((id) => id !== null) ?? []
+  );
+}
+
+/**
+ * Cached page content for `UndergraduateRequirementNode.getPageContent`. Tagged with the `NodeUndergraduateRequirement`
+ * list tag, and with each requirement's own tag through `fetch`.
+ */
+async function getRequirementPageContent(studentType: string | null, location: string | null, program: string | null) {
+  "use cache";
+
+  cacheTag(UndergraduateRequirementNode.typename);
+
+  const ids = await getRequirementIDs(studentType, location, program);
+  const requirements = (await Promise.all(ids.map((id) => UndergraduateRequirementNode.fetch(id))))
+    .filter((requirement) => requirement !== null)
+    .sort((a, b) => a.rank - b.rank);
 
   const paths: { title: string; url: string }[] = [];
   const sidebarTitles = new Set<string>();
@@ -340,14 +395,6 @@ async function getUndergraduateAdmissionRequirementPageContentByID(ids: string[]
   >();
 
   for (const [requirementIndex, requirement] of requirements.entries()) {
-    if (requirement === null) {
-      continue;
-    }
-
-    if (!requirement.status && !showUnpublished) {
-      continue;
-    }
-
     paths.push({
       title: requirement.title,
       url: `${process.env.NEXT_PUBLIC_DRUPAL_BASE_URL}${requirement.path}`,
@@ -441,20 +488,6 @@ async function getUndergraduateAdmissionRequirementPageContentByID(ids: string[]
   };
 }
 
-export async function getUndergraduateAdmissionRequirementPageContent(
-  studentType?: UndergraduateAdmissionStudentType,
-  location?: UndergraduateAdmissionLocation,
-  program?: UndergraduateProgram
-) {
-  const ids = await getUndergraduateAdmissionRequirementIDs(studentType, location, program);
-  return await getUndergraduateAdmissionRequirementPageContentByID(ids);
-}
-
-export async function getGeneralAdmissionRequirementPageContent() {
-  const ids = await getUndergraduateAdmissionRequirementIDs();
-  return await getUndergraduateAdmissionRequirementPageContentByID(ids);
-}
-
 export async function getUndergraduateAdmissionPrimaryNavigation() {
-  return await getPrimaryNavigation("499");
+  return await getPrimaryNavigation(UNDERGRADUATE_ADMISSION_PRIMARY_NAVIGATION_ID);
 }

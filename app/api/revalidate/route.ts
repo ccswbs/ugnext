@@ -1,7 +1,6 @@
 import { revalidatePath, revalidateTag } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 import { draftMode } from "next/headers";
-import { getRoute } from "@/data/drupal/route";
 import { getCacheTagsToRevalidate } from "@/data/drupal/revalidation";
 
 function toList(value: unknown): string[] {
@@ -26,18 +25,6 @@ async function revalidate(paths: string[] = [], tags: string[] = []) {
   }
 
   tags = [...new Set(tags)];
-
-  for (const path of paths) {
-    const route = await getRoute(path);
-
-    if (route && route.__typename === "RouteInternal" && route.entity) {
-      switch (route.entity.__typename) {
-        case "NodeUndergraduateRequirement":
-          paths.push("/programs/undergraduate/requirements/[...slug]");
-          break;
-      }
-    }
-  }
 
   // Expire immediately rather than stale-while-revalidate, so editors see their change on the first reload instead of
   // the second.

@@ -5,13 +5,12 @@ import { Typography } from "@uoguelph/react-components/typography";
 import { Footer } from "@uoguelph/react-components/footer";
 import { Metadata, ResolvingMetadata } from "next";
 import {
-  getGeneralAdmissionRequirementPageContent,
   getUndergraduateAdmissionLocationByPath,
   getUndergraduateAdmissionPrimaryNavigation,
-  getUndergraduateAdmissionRequirementPageContent,
   getUndergraduateAdmissionStudentTypeByPath,
   UndergraduateAdmissionLocation,
   UndergraduateAdmissionStudentType,
+  UndergraduateRequirementNode,
 } from "@/data/drupal/undergraduate-admission-requirements";
 import {
   UNDERGRADUATE_ADMISSION_LOCATIONS_NODE_PATH,
@@ -25,17 +24,28 @@ import { Link as LinkComponent } from "@uoguelph/react-components/link";
 import { UndergraduateAdmissionRequirementsSidebar } from "@/components/client/programs/undergraduate/undergraduate-admission-requirements-sidebar";
 import { List, ListItem } from "@uoguelph/react-components/list";
 import { showUnpublishedContent } from "@/lib/show-unpublished-content";
-import React from "react";
+import React, { Suspense } from "react";
 import { Divider } from "@uoguelph/react-components/divider";
 import { UndergraduateAdmissionRequirementsSections } from "@/components/client/programs/undergraduate/undergraduate-admission-requirements-sections";
 import { getUndergraduateAdmissionLocations as getUndergraduateAdmissionLocationsYaml } from "@/data/yaml/programs/undergraduate";
 import { slugify } from "@/lib/string-utils";
-import { getPrimaryNavigation } from "@/data/drupal/primary-navigation";
 import { CustomFooter } from "@/components/server/custom-footer";
+import { ContentNode } from "@/data/drupal/nodes/content-node";
+import { cacheTag } from "next/cache";
+import Loading from "@/app/loading";
 
 type Props = {
   params: Promise<{ slug: string[] }>;
 };
+
+// With Cache Components, generateStaticParams must return at least one param so Next.js can validate the route at build
+// time. The placeholder isn't a student type, so it renders the 404 page. Every other path is rendered on demand.
+const PLACEHOLDER_PARAMS = [{ slug: ["__placeholder__"] }];
+
+export async function generateStaticParams() {
+  // Static exports don't use Cache Components, so an empty list is allowed there.
+  return process.env.NEXT_STATIC_OUTPUT === "true" ? [] : PLACEHOLDER_PARAMS;
+}
 
 async function slugToData(slug: string[]) {
   const studentType = await getUndergraduateAdmissionStudentTypeByPath(
@@ -94,7 +104,17 @@ export async function generateMetadata({ params }: Props, parent: ResolvingMetad
   };
 }
 
-export default async function ProgramsUndergraduateRequirementsContent({ params }: Props) {
+// params is read inside Suspense so Next.js can prerender a shell for this route and serve it instantly. The rendered
+// page is then cached for that URL.
+export default function ProgramsUndergraduateRequirementsContent({ params }: Props) {
+  return (
+    <Suspense fallback={<Loading />}>
+      <RequirementsPageContent params={params} />
+    </Suspense>
+  );
+}
+
+async function RequirementsPageContent({ params }: Props) {
   const { slug } = await params;
   const { studentType, location, program } = await slugToData(slug);
 
@@ -103,16 +123,44 @@ export default async function ProgramsUndergraduateRequirementsContent({ params 
     redirect("/ovc/dvm-program-application/");
   }
 
+  return <RequirementsPage studentType={studentType} location={location} program={program} />;
+}
+
+/**
+ * Renders a requirements page. The output is cached and tagged with the requirements it combines (through
+ * `getPageContent`), the student type, location and program it's for, and the admission primary navigation.
+ */
+async function RequirementsPage({
+  studentType,
+  location,
+  program,
+}: {
+  studentType: UndergraduateAdmissionStudentType;
+  location: UndergraduateAdmissionLocation;
+  program: UndergraduateProgram;
+}) {
+  "use cache";
+
+  // Locations without a path come from YAML rather than Drupal, so they have no tag and don't filter requirements.
+  const drupalLocation = location.path ? location : undefined;
+
+  cacheTag(
+    ContentNode.getEntityCacheTag(studentType.__typename, studentType.id),
+    ContentNode.getEntityCacheTag(program.__typename, program.id),
+    ...(drupalLocation ? [ContentNode.getEntityCacheTag(drupalLocation.__typename, drupalLocation.id)] : [])
+  );
+
   const title = getPageTitle(studentType, location, program);
 
   const showPaths = await showUnpublishedContent();
-  const { sidebar, sections, paths } = await getUndergraduateAdmissionRequirementPageContent(
+  const { sidebar, sections, paths } = await UndergraduateRequirementNode.getPageContent({
     studentType,
-    location.path ? location : undefined,
-    program
-  );
+    location: drupalLocation,
+    program,
+  });
 
   const primaryNavigation = await getUndergraduateAdmissionPrimaryNavigation();
+  cacheTag(...ContentNode.primaryNavigationTags(primaryNavigation));
 
   return (
     <Layout>
