@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next";
 import { BasicPageNode } from "@/data/drupal/basic-page";
 import { ProfileNode } from "@/data/drupal/profile";
-import { getAllLegacyNewsArticlePaths } from "@/data/drupal/legacy-news";
+import { LegacyNewsNode } from "@/data/drupal/legacy-news";
 import { NewsNode } from "@/data/drupal/news";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
@@ -9,7 +9,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   const basicPages = BasicPageNode.getAllPaths();
   const profiles = ProfileNode.getAllPaths();
-  const legacyNews = getAllLegacyNewsArticlePaths();
+  const legacyNews = LegacyNewsNode.getAllPaths();
   const news = NewsNode.getAllPaths();
 
   const paths = (await Promise.all([basicPages, profiles, legacyNews, news])).flat().map(mappingFunc);

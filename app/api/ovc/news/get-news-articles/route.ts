@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getLegacyNewsArticles } from "@/data/drupal/legacy-news";
+import { LegacyNewsNode } from "@/data/drupal/legacy-news";
 
 export async function GET(request: NextRequest) {
   const page = Number.parseInt(request.nextUrl.searchParams.get("page") ?? "");
@@ -12,7 +12,10 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  const data = await getLegacyNewsArticles(page, size);
-
-  return NextResponse.json(data);
+  try {
+    const data = await LegacyNewsNode.search({ page, pageSize: size });
+    return NextResponse.json(data);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Invalid request." }, { status: 400 });
+  }
 }

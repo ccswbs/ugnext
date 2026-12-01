@@ -2,6 +2,7 @@ import type { ContentNodeClass, ContentNodeData, PageNodeClass } from "@/data/dr
 import { BasicPageNode } from "@/data/drupal/basic-page";
 import { NewsNode } from "@/data/drupal/news";
 import { ProfileNode } from "@/data/drupal/profile";
+import { LegacyNewsNode } from "@/data/drupal/legacy-news";
 import { CustomFooterNode } from "@/data/drupal/custom-footer";
 import { TestimonialNode } from "@/data/drupal/testimonial";
 
@@ -12,6 +13,7 @@ export const PAGE_NODES = {
   [BasicPageNode.typename]: BasicPageNode,
   [NewsNode.typename]: NewsNode,
   [ProfileNode.typename]: ProfileNode,
+  [LegacyNewsNode.typename]: LegacyNewsNode,
 } as const;
 
 /**
