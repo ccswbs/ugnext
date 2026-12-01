@@ -141,6 +141,18 @@ export class LegacyNewsNode extends ContentNode {
   }
 
   /**
+   * The cache tags of a page of articles: the `NodeArticle` list tag, so any article change refreshes it, and each
+   * result's own tag. The cached search carries these, and `/api/ovc/news/get-news-articles` sends them to the CDN so
+   * `revalidateTag` purges both.
+   */
+  static getSearchCacheTags(results: readonly { __typename: string; id: string }[]) {
+    return [
+      LegacyNewsNode.typename,
+      ...results.map((result) => ContentNode.getEntityCacheTag(result.__typename, result.id)),
+    ];
+  }
+
+  /**
    * The article's own tag, e.g. `NodeArticle-123`. Pages showing it also carry the OVC primary navigation's tag.
    */
   static getCacheTags(article: LegacyNewsFragment) {
@@ -245,7 +257,7 @@ async function searchLegacyNews(page: number, pageSize: number) {
   }
 
   const results = data.legacyNews.results as LegacyNewsWithoutBody[];
-  cacheTag(...results.map((result) => ContentNode.getEntityCacheTag(result.__typename, result.id)));
+  cacheTag(...LegacyNewsNode.getSearchCacheTags(results));
 
   return {
     results,

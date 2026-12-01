@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ProfileNode } from "@/data/drupal/profile";
+import { getCdnCacheHeaders } from "@/lib/cdn-cache";
 
 export async function GET(request: NextRequest) {
   const params = new URL(request.url).searchParams;
@@ -32,7 +33,20 @@ export async function GET(request: NextRequest) {
       isAcceptingGraduateStudents,
     });
 
-    return NextResponse.json(data);
+    const headers = await getCdnCacheHeaders({
+      tags: ProfileNode.getSearchCacheTags({ units, types }, data.results),
+      varyQuery: [
+        "page",
+        "size",
+        "queryByName",
+        "queryByResearchArea",
+        "isAcceptingGraduateStudents",
+        "units",
+        "types",
+      ],
+    });
+
+    return NextResponse.json(data, { headers });
   } catch (e: any) {
     console.error("Profile search failed:", e);
     return NextResponse.json({ error: e.message }, { status: 400 });

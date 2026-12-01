@@ -430,6 +430,26 @@ export class ProfileNode extends ContentNode {
   }
 
   /**
+   * The cache tags of a search: a tag per unit and profile type filtered by (or the `NodeProfile` list tag with no
+   * filters), plus each result's own tag. The cached search carries these, and `/api/profiles/get-profiles` sends them
+   * to the CDN so `revalidateTag` purges both.
+   */
+  static getSearchCacheTags(
+    options: Pick<ProfileSearchOptions, "units" | "types">,
+    results: readonly { __typename: string; id: string }[]
+  ) {
+    const termTags = [
+      ...options.units.map((id) => ContentNode.getEntityCacheTag("TermUnit", id)),
+      ...options.types.map((id) => ContentNode.getEntityCacheTag("TermProfileType", id)),
+    ];
+
+    return [
+      ...(termTags.length > 0 ? termTags : [ProfileNode.typename]),
+      ...results.map((result) => ContentNode.getEntityCacheTag(result.__typename, result.id)),
+    ];
+  }
+
+  /**
    * The first four profile types, by weight.
    */
   static async getTypes() {
@@ -478,12 +498,8 @@ async function searchProfiles(options: ProfileSearchOptions) {
   const client = getClient();
   const { page, pageSize, queryByName, queryByResearchArea, units, types, isAcceptingGraduateStudents } = options;
 
-  const termTags = [
-    ...units.map((id) => ContentNode.getEntityCacheTag("TermUnit", id)),
-    ...types.map((id) => ContentNode.getEntityCacheTag("TermProfileType", id)),
-  ];
-
-  cacheTag(...(termTags.length > 0 ? termTags : [ProfileNode.typename]));
+  // Filter tags now, so even a failed search refreshes when the filters' content changes.
+  cacheTag(...ProfileNode.getSearchCacheTags({ units, types }, []));
 
   const { data, error } = await client.query({
     query: gql(/* gql */ `
@@ -577,9 +593,7 @@ async function searchProfiles(options: ProfileSearchOptions) {
     );
   }
 
-  if (results.length > 0) {
-    cacheTag(...results.map((result) => ContentNode.getEntityCacheTag(result.__typename, result.id)));
-  }
+  cacheTag(...ProfileNode.getSearchCacheTags({ units, types }, results));
 
   return {
     results: results,

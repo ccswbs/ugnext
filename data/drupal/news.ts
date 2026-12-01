@@ -380,6 +380,27 @@ export class NewsNode extends ContentNode {
   }
 
   /**
+   * The cache tags of a search: a tag per unit, category and tag term filtered by (or the `NodeNews` list tag with no
+   * filters), plus each result's own tag. The cached search carries these, and `/api/news/get-news` sends them to the
+   * CDN so `revalidateTag` purges both.
+   */
+  static getSearchCacheTags(
+    options: Pick<NewsSearchOptions, "units" | "categories" | "tags">,
+    results: readonly { __typename: string; id: string }[]
+  ) {
+    const termTags = [
+      ...(options.units ?? []).map((id) => ContentNode.getEntityCacheTag("TermUnit", id)),
+      ...(options.categories ?? []).map((id) => ContentNode.getEntityCacheTag("TermNewsCategory", id)),
+      ...(options.tags ?? []).map((id) => ContentNode.getEntityCacheTag("TermTag", id)),
+    ];
+
+    return [
+      ...(termTags.length > 0 ? termTags : [NewsNode.typename]),
+      ...results.map((result) => ContentNode.getEntityCacheTag(result.__typename, result.id)),
+    ];
+  }
+
+  /**
    * Every news category, sorted by title. Cached and tagged with the `TermNewsCategory` list tag.
    */
   static async getCategories() {
@@ -431,13 +452,8 @@ async function searchNews(options: NewsSearchOptions) {
 
   const { query, page = 0, pageSize = 20, units, categories, tags } = options;
 
-  const termTags = [
-    ...(units ?? []).map((id) => ContentNode.getEntityCacheTag("TermUnit", id)),
-    ...(categories ?? []).map((id) => ContentNode.getEntityCacheTag("TermNewsCategory", id)),
-    ...(tags ?? []).map((id) => ContentNode.getEntityCacheTag("TermTag", id)),
-  ];
-
-  cacheTag(...(termTags.length > 0 ? termTags : [NewsNode.typename]));
+  // Filter tags now, so even an invalid or failed search refreshes when the filters' content changes.
+  cacheTag(...NewsNode.getSearchCacheTags({ units, categories, tags }, []));
 
   if (!NEWS_PAGE_SIZES.includes(pageSize)) {
     console.error(`Invalid page size: ${pageSize}. Valid page sizes are: ${NEWS_PAGE_SIZES.join(", ")}`);
@@ -538,7 +554,7 @@ async function searchNews(options: NewsSearchOptions) {
   }
 
   if (results.length > 0) {
-    cacheTag(...results.map((result) => ContentNode.getEntityCacheTag(result.__typename, result.id)));
+    cacheTag(...NewsNode.getSearchCacheTags({ units, categories, tags }, results));
   }
 
   return {

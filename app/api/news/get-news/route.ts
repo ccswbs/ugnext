@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { NewsNode } from "@/data/drupal/news";
+import { getCdnCacheHeaders } from "@/lib/cdn-cache";
 
 export async function GET(request: NextRequest) {
   const params = new URL(request.url).searchParams;
@@ -32,7 +33,12 @@ export async function GET(request: NextRequest) {
       tags,
     });
 
-    return NextResponse.json(data);
+    const headers = await getCdnCacheHeaders({
+      tags: NewsNode.getSearchCacheTags({ units, categories, tags }, data.results),
+      varyQuery: ["page", "size", "query", "units", "categories", "tags"],
+    });
+
+    return NextResponse.json(data, { headers });
   } catch (e: any) {
     return NextResponse.json({ error: e.message }, { status: 400 });
   }
