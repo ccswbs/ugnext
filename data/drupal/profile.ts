@@ -184,6 +184,9 @@ export type Unit = {
 };
 
 export async function getAllUnits(): Promise<Unit[]> {
+  "use cache";
+  cacheTag("TermUnit");
+
   try {
     const client = getClient();
 
@@ -209,9 +212,11 @@ export async function getAllUnits(): Promise<Unit[]> {
     }
 
     console.warn("No units found in termUnits query");
+    cacheLife("minutes");
     return [];
   } catch (error) {
     console.error("Error fetching units:", error);
+    cacheLife("minutes");
     return [];
   }
 }
@@ -428,6 +433,9 @@ export class ProfileNode extends ContentNode {
    * The first four profile types, by weight.
    */
   static async getTypes() {
+    "use cache";
+    cacheTag("TermProfileType");
+
     const client = getClient();
     const { data, error } = await client.query({
       query: gql(/* gql */ `

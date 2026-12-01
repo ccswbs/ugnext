@@ -380,9 +380,12 @@ export class NewsNode extends ContentNode {
   }
 
   /**
-   * Every news category, sorted by title.
+   * Every news category, sorted by title. Cached and tagged with the `TermNewsCategory` list tag.
    */
   static async getCategories() {
+    "use cache";
+    cacheTag("TermNewsCategory");
+
     const client = getClient();
 
     const { data, error } = await client.query({
