@@ -368,10 +368,9 @@ export type Unit = {
 };
 
 export async function getAllUnits(): Promise<Unit[]> {
-  try {
-    const client = getClient();
+  const client = getClient();
 
-    const { data } = await client.query({
+  const { data, error } = await client.query({
       query: gql(/* GraphQL */ `
         query GetAllUnits {
           termUnits(first: 100) {
@@ -383,21 +382,22 @@ export async function getAllUnits(): Promise<Unit[]> {
           }
         }
       `) as any,
-    });
+  });
 
-    if ((data as any)?.termUnits?.edges) {
-      const units = (data as any).termUnits.edges.map((edge: any) => edge.node) as Unit[];
-
-      // Sort units alphabetically by name
-      return units.sort((a, b) => a.name.localeCompare(b.name));
-    }
-
-    console.warn("No units found in termUnits query");
-    return [];
-  } catch (error) {
-    console.error("Error fetching units:", error);
-    return [];
+  // Throw rather than return [], so a backend failure doesn't get cached as a faculty search page with no units.
+  if (error) {
+    handleGraphQLError(error);
   }
+
+  if ((data as any)?.termUnits?.edges) {
+    const units = (data as any).termUnits.edges.map((edge: any) => edge.node) as Unit[];
+
+    // Sort units alphabetically by name
+    return units.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  console.warn("No units found in termUnits query");
+  return [];
 }
 
 async function getAllProfilePathsUncached() {
