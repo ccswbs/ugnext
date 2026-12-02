@@ -187,38 +187,37 @@ export async function getAllUnits(): Promise<Unit[]> {
   "use cache";
   cacheTag("TermUnit");
 
-  try {
-    const client = getClient();
+  const client = getClient();
 
-    const { data } = await client.query({
-      query: gql(/* GraphQL */ `
-        query GetAllUnits {
-          termUnits(first: 100) {
-            edges {
-              node {
-                ...Unit
-              }
+  const { data, error } = await client.query({
+    query: gql(/* GraphQL */ `
+      query GetAllUnits {
+        termUnits(first: 100) {
+          edges {
+            node {
+              ...Unit
             }
           }
         }
-      `) as any,
-    });
+      }
+    `) as any,
+  });
 
-    if ((data as any)?.termUnits?.edges) {
-      const units = (data as any).termUnits.edges.map((edge: any) => edge.node) as Unit[];
-
-      // Sort units alphabetically by name
-      return units.sort((a, b) => a.name.localeCompare(b.name));
-    }
-
-    console.warn("No units found in termUnits query");
-    cacheLife("minutes");
-    return [];
-  } catch (error) {
-    console.error("Error fetching units:", error);
-    cacheLife("minutes");
-    return [];
+  // Throw rather than return [], so a backend failure doesn't get cached as a faculty search page with no units.
+  if (error) {
+    handleGraphQLError(error);
   }
+
+  if ((data as any)?.termUnits?.edges) {
+    const units = (data as any).termUnits.edges.map((edge: any) => edge.node) as Unit[];
+
+    // Sort units alphabetically by name
+    return units.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  console.warn("No units found in termUnits query");
+  cacheLife("minutes");
+  return [];
 }
 
 /**

@@ -102,9 +102,10 @@ export class BasicPageNode extends ContentNode {
       },
     });
 
+    // Throw rather than return null: a null result 404s the page, and a cached 404 would replace a good page whenever Drupal is unavailable.
     if (error) {
       console.error(`GraphQL Error: failed to retrieve content for basic page ${id}:\n\t${error}\n`);
-      return null;
+      handleGraphQLError(error);
     }
 
     if (!data?.nodePage) {

@@ -1,7 +1,7 @@
 import { cacheLife, cacheTag } from "next/cache";
 import { gql } from "@/lib/graphql";
 import { showUnpublishedContent } from "@/lib/show-unpublished-content";
-import { getClient } from "@/lib/apollo";
+import { getClient, handleGraphQLError } from "@/lib/apollo";
 
 export const IMAGE_FRAGMENT = gql(/* gql */ `
   fragment Image on MediaImage {
@@ -64,7 +64,7 @@ export async function getMediaPathById(id: string) {
   "use cache";
 
   const showUnpublished = await showUnpublishedContent();
-  const { data } = await getClient().query({
+  const { data, error } = await getClient().query({
     query: gql(/* gql */ `
       query MediaPath($id: ID!, $revision: ID = "current") {
         mediaFile(id: $id, revision: $revision) {
@@ -87,6 +87,11 @@ export async function getMediaPathById(id: string) {
       revision: showUnpublished ? "latest" : "current",
     },
   });
+
+  // Throw rather than return null: a null result 404s the media URL, and that miss would be cached whenever Drupal is unavailable.
+  if (error) {
+    handleGraphQLError(error);
+  }
 
   if (data?.mediaFile) {
     cacheTag(`MediaFile-${id}`);

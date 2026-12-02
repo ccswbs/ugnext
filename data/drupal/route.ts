@@ -170,8 +170,9 @@ export async function loadRoute(url: string) {
       handleGraphQLError(error);
     }
 
+    // No data without an error means the request did not complete properly. Throw so this isn't treated (and cached) as a 404.
     if (!data) {
-      return null;
+      handleGraphQLError(error);
     }
 
     // For some reason, if we are looking for the latest revision and the entity has no revisions, the route is found, but the entity is null.
