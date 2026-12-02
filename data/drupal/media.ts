@@ -1,6 +1,6 @@
 import { gql } from "@/lib/graphql";
 import { showUnpublishedContent } from "@/lib/show-unpublished-content";
-import { getClient } from "@/lib/apollo";
+import { getClient, handleGraphQLError } from "@/lib/apollo";
 
 export const IMAGE_FRAGMENT = gql(/* gql */ `
   fragment Image on MediaImage {
@@ -76,13 +76,18 @@ export async function getMediaPathById(id: string) {
     }
   `);
 
-  const { data } = await query({
+  const { data, error } = await query({
     query: mediaQuery,
     variables: {
       id: id,
       revision: showUnpublished ? "latest" : "current",
     },
   });
+
+  // Throw rather than return null: a null result 404s the media page, and a cached 404 would replace a good one whenever Drupal is unavailable.
+  if (error) {
+    handleGraphQLError(error);
+  }
 
   if (data?.mediaFile) {
     return data.mediaFile.file.url;
