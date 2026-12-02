@@ -1,4 +1,5 @@
 import { gql } from "@/lib/graphql";
+import { showUnpublishedContent } from "@/lib/show-unpublished-content";
 import {
   AccordionFragment,
   BlockFragment,
@@ -628,7 +629,13 @@ export type ProcessedWidget =
 
 export class WidgetProcessor {
   public excludeNewsArticles: Set<string>;
-  private readonly draft: boolean;
+  private draft?: boolean;
+
+  /**
+   * Featured news widgets fill up from searches that skip articles earlier widgets already show, so they run one after
+   * another in page order. Each one chains onto this. Other widgets run in parallel.
+   */
+  private featuredNewsQueue: Promise<unknown> = Promise.resolve();
 
   /**
    * Cache tags for the other content the processed widgets show, e.g. `NodeNews-123` for a featured article.
@@ -636,41 +643,59 @@ export class WidgetProcessor {
    */
   public readonly cacheTags = new Set<string>();
 
-  constructor(draft: boolean = false) {
+  /**
+   * @param draft Whether to include unpublished content. Defaults to whether draft mode is on.
+   */
+  constructor(draft?: boolean) {
     this.excludeNewsArticles = new Set();
     this.draft = draft;
   }
 
-  private async processFeaturedNews(data: FeaturedNewsFragment): Promise<ProcessedFeaturedNews> {
-    const units = data.units?.map((unit) => unit.id) ?? [];
-    const categories = data.categories?.map((category) => category.id) ?? [];
-    const tags = data.tags?.map((tag) => tag.id) ?? [];
-    const allArticles = [];
-    let articlesNeeded = data.count - (data.articles?.length ?? 0);
+  /**
+   * Shows a featured news widget's hand-picked articles, then fills it up to its count from a search.
+   *
+   * The hand-picked articles are reserved straight away, before any widget searches, so no widget's search can show an
+   * article another widget picked. The search then waits for earlier featured news widgets to finish, so widgets
+   * higher on the page get the newest articles and no article appears twice.
+   */
+  private processFeaturedNews(data: FeaturedNewsFragment): Promise<ProcessedFeaturedNews> {
+    const picked: NonNullable<FeaturedNewsFragment["articles"]> = [];
 
     for (const article of data.articles ?? []) {
       if (!article.status && !this.draft) {
         continue;
       }
 
-      if (allArticles.length === 7) {
+      if (picked.length === 7) {
         break;
       }
 
-      allArticles.push(article);
+      picked.push(article);
       this.excludeNewsArticles.add(article.id);
       this.cacheTags.add(ContentNode.getEntityCacheTag(NewsNode.typename, article.id));
     }
 
-    // When the widget fills up from a search, a new article matching its filters could change what it shows.
-    if (articlesNeeded > 0 && allArticles.length < data.count) {
-      const filterTags = [
-        ...units.map((id) => ContentNode.getEntityCacheTag("TermUnit", id)),
-        ...categories.map((id) => ContentNode.getEntityCacheTag("TermNewsCategory", id)),
-        ...tags.map((id) => ContentNode.getEntityCacheTag("TermTag", id)),
-      ];
+    const result = this.featuredNewsQueue.then(() => this.fillFeaturedNews(data, picked));
+    this.featuredNewsQueue = result.catch(() => {});
+    return result;
+  }
 
-      for (const tag of filterTags.length > 0 ? filterTags : [NewsNode.typename]) {
+  private async fillFeaturedNews(
+    data: FeaturedNewsFragment,
+    picked: NonNullable<FeaturedNewsFragment["articles"]>
+  ): Promise<ProcessedFeaturedNews> {
+    const filters = {
+      units: data.units?.map((unit) => unit.id) ?? [],
+      categories: data.categories?.map((category) => category.id) ?? [],
+      tags: data.tags?.map((tag) => tag.id) ?? [],
+    };
+    const articles: (NonNullable<FeaturedNewsFragment["articles"]>[number] | NewsWithoutContentFragment)[] = [
+      ...picked,
+    ];
+
+    if (articles.length < data.count) {
+      // A new article matching the widget's filters could change what it shows.
+      for (const tag of NewsNode.getSearchCacheTags(filters, [])) {
         this.cacheTags.add(tag);
       }
     }
@@ -678,28 +703,21 @@ export class WidgetProcessor {
     let page = 0;
     let totalPages = 1;
 
-    while (articlesNeeded > 0 && allArticles.length < data.count && page < totalPages) {
-      const extra = await NewsNode.search({
-        page: page,
-        pageSize: 10,
-        units,
-        categories,
-        tags,
-      });
+    while (articles.length < data.count && page < totalPages) {
+      const extra = await NewsNode.search({ page, pageSize: 20, ...filters });
 
       for (const article of extra.results) {
+        if (articles.length >= data.count) {
+          break;
+        }
+
         if (this.excludeNewsArticles.has(article.id)) {
           continue;
         }
 
-        if (allArticles.length >= data.count) {
-          break;
-        }
-
-        allArticles.push(article);
+        articles.push(article);
         this.excludeNewsArticles.add(article.id);
         this.cacheTags.add(ContentNode.getEntityCacheTag(NewsNode.typename, article.id));
-        articlesNeeded--;
       }
 
       page++;
@@ -708,7 +726,7 @@ export class WidgetProcessor {
 
     return {
       ...data,
-      articles: allArticles as NewsWithoutContentFragment[],
+      articles: articles as NewsWithoutContentFragment[],
     };
   }
 
@@ -821,7 +839,7 @@ export class WidgetProcessor {
     } as ProcessedSection;
   }
 
-  public async processWidget(widget: Widget): Promise<ProcessedWidget | null> {
+  private async processWidget(widget: Widget): Promise<ProcessedWidget | null> {
     switch (widget.__typename) {
       case "ParagraphTestimonialSlider":
         return await this.processTestimonialSlider(widget);
@@ -838,7 +856,13 @@ export class WidgetProcessor {
     }
   }
 
+  /**
+   * Processes widgets in parallel, except featured news, which run in page order (see `processFeaturedNews`).
+   * Returns them in their original order, without any that shouldn't show (e.g. unpublished profile cards).
+   */
   public async processWidgets(widgets: Widget[]): Promise<ProcessedWidget[]> {
+    this.draft ??= await showUnpublishedContent();
+
     const promises = widgets.map((widget) => this.processWidget(widget));
 
     const processed = await Promise.all(promises);
