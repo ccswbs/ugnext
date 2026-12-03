@@ -192,8 +192,6 @@ async function retrieveRoute(url: string) {
       },
     });
 
-    console.log(data);
-
     if (error) {
       handleGraphQLError(error);
     }
