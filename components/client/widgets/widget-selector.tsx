@@ -26,6 +26,7 @@ import { FeaturedNews } from "@/components/client/widgets/featured-news";
 import { NewsSearch } from "@/components/client/widgets/news-search";
 import type { NavigationFragment } from "@/lib/graphql/types";
 import { GraduateProgramSummaryWidget } from "@/components/client/widgets/graduate-program-summary";
+import { EventList } from "@/components/client/widgets/event-list";
 
 export const PrimaryNavigationContext = createContext<NavigationFragment | null>(null);
 
@@ -78,6 +79,8 @@ export function WidgetSelector({
         return <ButtonSectionWidget data={data} />;
       case "ParagraphFeaturedNews":
         return <FeaturedNews data={data} />;
+      case "ParagraphEventList":
+        return <EventList data={data} />;
       case "ParagraphGeneralText":
         return <GeneralTextWidget data={data} />;
       case "ParagraphGraduateProgramSummary":

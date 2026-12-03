@@ -5,6 +5,7 @@ import {
   ButtonSectionFragment,
   ButtonsFragment,
   CallToActionFragment,
+  EventListFragment,
   FeaturedNewsFragment,
   GeneralTextFragment,
   GraduateProgramSummaryFragment,
@@ -146,6 +147,23 @@ export const CALL_TO_ACTION_FRAGMENT = gql(/* gql */ `
     }
     goal {
       ...Goal
+    }
+  }
+`);
+
+export const EVENT_LIST_FRAGMENT = gql(/* gql */ `
+  fragment EventList on ParagraphEventList {
+    __typename
+    uuid
+    id
+    title: eventListTitle
+    headingLevel
+    sectionColumn {
+      ...SectionColumn
+    }
+    simplifiedView
+    unit {
+      ...Unit
     }
   }
 `);
@@ -386,6 +404,7 @@ export const SECTION_FRAGMENT = gql(/* gql */ `
       __typename
       ...Accordion
       ...Block
+      ...EventList
       ...FeaturedNews
       ...GeneralText
       ...Links
@@ -567,6 +586,7 @@ export type SectionWidget =
   | AccordionFragment
   | BlockFragment
   | ButtonSectionFragment
+  | EventListFragment
   | FeaturedNewsFragment
   | GeneralTextFragment
   | ImageOverlayFragment
@@ -586,6 +606,7 @@ export type Widget =
   | ButtonsFragment
   | ButtonSectionFragment
   | CallToActionFragment
+  | EventListFragment
   | FeaturedNewsFragment
   | GeneralTextFragment
   | GraduateProgramSummaryFragment

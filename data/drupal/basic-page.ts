@@ -39,6 +39,7 @@ export const BASIC_PAGE_FRAGMENT = gql(/* gql */ `
       ...MediaText
       ...NewsSearch
       ...FeaturedNews
+      ...EventList
       ...Tabs
       ...Statistics
       ...TestimonialSlider

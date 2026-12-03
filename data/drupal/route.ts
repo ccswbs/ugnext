@@ -57,11 +57,6 @@ const ROUTE_INTERNAL_FRAGMENT = gql(/* gql */ `
         id
         title
       }
-      ... on NodeEvent {
-        uuid
-        id
-        title
-      }
       ... on NodePage {
         uuid
         id
@@ -375,9 +370,6 @@ export async function getRouteBreadcrumbs(url: string, primary_navigation: strin
               title
             }
             ... on NodeEmployer {
-              title
-            }
-            ... on NodeEvent {
               title
             }
             ... on NodePage {
