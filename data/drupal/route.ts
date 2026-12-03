@@ -117,6 +117,14 @@ const ROUTE_INTERNAL_FRAGMENT = gql(/* gql */ `
           __typename
           ...MetaProperty
         }
+        image: hero {
+          image {
+            alt
+            variations(styles: OPENGRAPH_IMAGE) {
+              url
+            }
+          }
+        }
       }
       ... on TermPrimaryNavigation {
         uuid
@@ -183,6 +191,8 @@ async function retrieveRoute(url: string) {
         revision: showUnpublished ? "latest" : "current",
       },
     });
+
+    console.log(data);
 
     if (error) {
       handleGraphQLError(error);
