@@ -13,6 +13,7 @@ import { List, ListItem } from "@uoguelph/react-components/list";
 import { nanoid } from "nanoid";
 import { ElementType } from "domelementtype";
 import { Link } from "@uoguelph/react-components/link";
+import { twJoin } from "tailwind-merge";
 
 type UndergraduateAdmissionRequirementsSectionsProps = {
   studentType: UndergraduateAdmissionStudentType;
@@ -46,7 +47,7 @@ function UndergraduateAdmissionRequirementsSection({
 
   return (
     <>
-      <Typography type={headingStyle} as={heading}>
+      <Typography type={headingStyle} as={heading} className={twJoin(headingLevel == 2 && "text-red!")}>
         {section.title}
       </Typography>
 
