@@ -117,6 +117,14 @@ const ROUTE_INTERNAL_FRAGMENT = gql(/* gql */ `
           __typename
           ...MetaProperty
         }
+        image: hero {
+          image {
+            alt
+            variations(styles: OPENGRAPH_IMAGE) {
+              url
+            }
+          }
+        }
       }
       ... on TermPrimaryNavigation {
         uuid
