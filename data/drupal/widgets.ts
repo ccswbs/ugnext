@@ -677,7 +677,22 @@ export class WidgetProcessor {
 
     const result = this.featuredNewsQueue.then(() => this.fillFeaturedNews(data, picked));
     this.featuredNewsQueue = result.catch(() => {});
-    return result;
+
+    if (!this.draft) {
+      return result;
+    }
+
+    // In draft mode, show the latest revision of the articles the search added. This runs outside the queue, so it
+    // overlaps with the next widget's search instead of holding it up.
+    return result.then(async (widget) => {
+      const searched = (widget.articles ?? []).slice(picked.length) as NewsWithoutContentFragment[];
+      const latest = await NewsNode.getLatestRevisions(searched);
+
+      return {
+        ...widget,
+        articles: [...(widget.articles ?? []).slice(0, picked.length), ...latest] as NewsWithoutContentFragment[],
+      };
+    });
   }
 
   private async fillFeaturedNews(
@@ -704,7 +719,8 @@ export class WidgetProcessor {
     let totalPages = 1;
 
     while (articles.length < data.count && page < totalPages) {
-      const extra = await NewsNode.search({ page, pageSize: 20, ...filters });
+      // Latest revisions are fetched after the queue, only for the articles shown (see `processFeaturedNews`).
+      const extra = await NewsNode.search({ page, pageSize: 20, ...filters, latestRevisions: false });
 
       for (const article of extra.results) {
         if (articles.length >= data.count) {

@@ -172,6 +172,11 @@ export type NewsSearchOptions = {
   units?: string[];
   categories?: string[];
   tags?: string[];
+  /**
+   * In draft mode, swap each result for its latest revision, which takes one request per result. Defaults to true.
+   * Pass false when only some results will be shown, and call `NewsNode.getLatestRevisions` on those.
+   */
+  latestRevisions?: boolean;
 };
 
 /**
@@ -377,7 +382,41 @@ export class NewsNode extends ContentNode {
       units: normalizeFilter(options.units),
       categories: normalizeFilter(options.categories),
       tags: normalizeFilter(options.tags),
+      latestRevisions: options.latestRevisions ?? true,
     });
+  }
+
+  /**
+   * Swaps each search result for its latest revision. The search index only holds the current revision, so draft
+   * mode uses this to show unpublished changes. Makes one request per article, uncached.
+   */
+  static async getLatestRevisions(articles: NewsWithoutContentFragment[]) {
+    const client = getClient();
+    const latestRevisionQuery = gql(/* gql */ `
+      query LatestRevisionNews($id: ID!) {
+        nodeNews(id: $id, revision: "latest") {
+          ...NewsWithoutContent
+        }
+      }
+    `);
+
+    return Promise.all(
+      articles.map(async (article) => {
+        const { data } = await client.query({
+          query: latestRevisionQuery,
+          variables: { id: article.id },
+        });
+
+        if (!data || !data.nodeNews) {
+          console.warn(
+            `Failed to fetch latest revision for news article ${article.id}, falling back to original result`
+          );
+          return article;
+        }
+
+        return data.nodeNews as NewsWithoutContentFragment;
+      })
+    );
   }
 
   /**
@@ -451,7 +490,7 @@ NewsNode satisfies PageNodeClass<FullNewsArticle>;
 async function searchNews(options: NewsSearchOptions) {
   "use cache";
 
-  const { query, page = 0, pageSize = 20, units, categories, tags } = options;
+  const { query, page = 0, pageSize = 20, units, categories, tags, latestRevisions = true } = options;
 
   // Filter tags now, so even an invalid or failed search refreshes when the filters' content changes.
   cacheTag(...NewsNode.getSearchCacheTags({ units, categories, tags }, []));
@@ -519,39 +558,10 @@ async function searchNews(options: NewsSearchOptions) {
 
   let results = data.newsSearch.results as NewsWithoutContentFragment[];
 
-  if (showUnpublished) {
-    // The search database only indexes the current revision of a node, so we need to fetch the latest revision.
-    // Map each result to its latest revision.
-    // Unfortunately, this means making a request for each result individually.
-    // This is not ideal as it is bad for performance,
-    // but it is the best we can do for now,
-    // and since this will only be used in draft mode or the dev server, it should be fine.
-
-    const latestRevisionQuery = gql(/* gql */ `
-      query LatestRevisionNews($id: ID!) {
-        nodeNews(id: $id, revision: "latest") {
-          ...NewsWithoutContent
-        }
-      }
-    `);
-
-    results = await Promise.all(
-      results.map(async (result) => {
-        const { data } = await client.query({
-          query: latestRevisionQuery,
-          variables: { id: result.id },
-        });
-
-        if (!data || !data.nodeNews) {
-          console.warn(
-            `Failed to fetch latest revision for news article ${result.id}, falling back to original result`
-          );
-          return result;
-        }
-
-        return data.nodeNews;
-      })
-    );
+  if (showUnpublished && latestRevisions) {
+    // The search database only indexes the current revision of a node, so map each result to its latest revision.
+    // This takes a request per result, but only happens in draft mode or on the dev server.
+    results = await NewsNode.getLatestRevisions(results);
   }
 
   if (results.length > 0) {
