@@ -1,39 +1,22 @@
-import { Layout } from "@uoguelph/react-components/layout";
+import { Layout, LayoutContent } from "@uoguelph/react-components/layout";
 import { Header } from "@/components/server/header";
-import { LayoutContent } from "@uoguelph/react-components/layout";
 import { Typography } from "@uoguelph/react-components/typography";
 import { Footer } from "@uoguelph/react-components/footer";
 import { Metadata } from "next";
 import { Grid } from "@uoguelph/react-components/grid";
 import {
   getGeneralAdmissionRequirementPageContent,
-  getUndergraduateAdmissionLocations as getUndergraduateAdmissionLocationsDrupal,
+  getUndergraduateAdmissionLocations,
   getUndergraduateAdmissionPrimaryNavigation,
   getUndergraduateAdmissionStudentTypes,
 } from "@/data/drupal/undergraduate-admission-requirements";
-import { getUndergraduateAdmissionLocations as getUndergraduateAdmissionLocationYaml } from "@/data/yaml/programs/undergraduate";
 import UndergraduateAdmissionRequirementsForm from "@/components/client/programs/undergraduate/undergraduate-admission-requirements-form";
 import { getUndergraduateMajors } from "@/data/drupal/undergraduate-program";
 import { UndergraduateAdmissionRequirementsSidebar } from "@/components/client/programs/undergraduate/undergraduate-admission-requirements-sidebar";
-import { slugify } from "@/lib/string-utils";
 import { CustomFooter } from "@/components/server/custom-footer";
 import React from "react";
 
-async function getUndergraduateAdmissionLocations() {
-  const locationsDrupal = await getUndergraduateAdmissionLocationsDrupal();
-  const locationsYaml = await getUndergraduateAdmissionLocationYaml();
-  const locations = [...locationsDrupal];
-
-  const drupalSlugs = new Set(locationsDrupal.map((location) => slugify(location.name)));
-
-  for (const locationYaml of locationsYaml) {
-    if (!drupalSlugs.has(slugify(locationYaml.name))) {
-      locations.push(locationYaml);
-    }
-  }
-
-  return locations;
-}
+export const dynamic = "force-dynamic"; // REMOVE BEFORE MERGING
 
 export const metadata: Metadata = {
   title: "Undergraduate Admission Requirements",
@@ -70,7 +53,6 @@ export default async function ProgramsUndergraduateRequirements() {
               studentTypes={studentTypes}
               locations={locations}
               programs={programs}
-              isDomesticOnly // Remove when international admission requirements are ready.
             />
           </div>
 

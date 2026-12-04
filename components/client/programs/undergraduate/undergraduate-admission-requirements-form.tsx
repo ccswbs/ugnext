@@ -227,7 +227,7 @@ function UndergraduateAdmissionRequirementsLocationInternationalField() {
   const [query, setQuery] = useState("");
 
   return (
-    <Field>
+    <Field className={twJoin(location?.type === "curriculum" && "opacity-50")}>
       <Label>
         <Typography type={"h3"} as={"h3"}>
           Country
@@ -286,7 +286,7 @@ function UndergraduateAdmissionRequirementsLocationCurriculumField() {
   };
 
   return (
-    <Field>
+    <Field className={twJoin(location?.type === "international" && "opacity-50")}>
       <Label>
         <Typography type={"h3"} as={"h3"}>
           Curriculum

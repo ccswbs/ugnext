@@ -13,6 +13,7 @@ import { List, ListItem } from "@uoguelph/react-components/list";
 import { nanoid } from "nanoid";
 import { ElementType } from "domelementtype";
 import { Link } from "@uoguelph/react-components/link";
+import { twJoin } from "tailwind-merge";
 
 type UndergraduateAdmissionRequirementsSectionsProps = {
   studentType: UndergraduateAdmissionStudentType;
@@ -46,7 +47,7 @@ function UndergraduateAdmissionRequirementsSection({
 
   return (
     <>
-      <Typography type={headingStyle} as={heading}>
+      <Typography type={headingStyle} as={heading} className={twJoin(headingLevel == 2 && "text-red!")}>
         {section.title}
       </Typography>
 
@@ -134,13 +135,13 @@ export function UndergraduateAdmissionRequirementsSections({
         <>
           {isCoopOnly ? (
             <Typography type="body" as="span" className="block! italic">
-              This subject is <Link href="/experiential-learning/future-students/co-op-programs">co-op</Link> admission
+              This program is <Link href="/experiential-learning/future-students/co-op-programs">co-op</Link> admission
               only. A regular stream is available, and students not interested in co-op may request a transfer once they
               begin their program.
             </Typography>
           ) : (
             <Typography type="body" as="span" className="block! italic">
-              This subject is offered with and without{" "}
+              This program is offered with and without{" "}
               <Link href="/experiential-learning/future-students/co-op-programs">co-op</Link>.
             </Typography>
           )}
@@ -160,7 +161,7 @@ export function UndergraduateAdmissionRequirementsSections({
       {Array.isArray(program.degree) && program.degree.length > 1 && (
         <>
           <Typography type="body" as="p" className="block!">
-            This subject is offered under multiple degrees:
+            This program is offered under multiple degrees:
           </Typography>
 
           <List>
