@@ -1,4 +1,4 @@
-import { CombinedGraphQLErrors, ServerError } from "@apollo/client";
+import { CombinedGraphQLErrors, HttpLink, ServerError } from "@apollo/client";
 import { registerApolloClient, ApolloClient, InMemoryCache } from "@apollo/client-integration-nextjs";
 import { showUnpublishedContent } from "@/lib/show-unpublished-content";
 import { PersistedQueryLink } from "@apollo/client/link/persisted-queries";
@@ -8,6 +8,7 @@ import { GraphQLFormattedError } from "graphql/error";
 import crypto from "node:crypto";
 import { BatchHttpLink } from "@apollo/client/link/batch-http";
 import introspection from "@/lib/graphql/possible-types";
+import { BaseHttpLink } from "@apollo/client/link/http";
 
 function sha256(data: string) {
   const hash = crypto.createHash("sha256");
@@ -69,6 +70,7 @@ CombinedGraphQLErrors.formatMessage = (errors, options) => {
 
 const persistedQueryLink = new PersistedQueryLink({
   sha256,
+  useGETForHashedQueries: true,
 });
 
 // parseInt returns NaN (not null/undefined) for a missing env var, so `?? fallback` never applies.
@@ -101,14 +103,12 @@ const retryLink = new RetryLink({
   },
 });
 
-const httpLink = new BatchHttpLink({
+const httpLink = new HttpLink({
   // this needs to be an absolute url, as relative urls cannot be used in SSR
   uri: `${DRUPAL_BASE_URL}/graphql`,
   headers: {
     "api-key": process.env.DRUPAL_API_KEY ?? "",
   },
-  batchMax: 5, // No more than 5 operations per batch
-  batchInterval: 20, // Wait no more than 20ms after first batched operation
 });
 
 export const { getClient, query } = registerApolloClient(() => {
