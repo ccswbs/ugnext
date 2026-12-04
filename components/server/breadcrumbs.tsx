@@ -3,17 +3,19 @@ import {
   Breadcrumb,
   BreadcrumbHome,
 } from "@uoguelph/react-components/breadcrumbs";
-import { getRouteBreadcrumbs } from "@/data/drupal/route";
+import type { Breadcrumb as BreadcrumbData } from "@/data/drupal/nodes/content-node";
 
-export async function Breadcrumbs({ url, primary_navigation }: { url?: string, primary_navigation?: string }) {
-  const breadcrumbs = url ? await getRouteBreadcrumbs(url, primary_navigation) : [];
-
+/**
+ * Renders a node's breadcrumbs (from its class's `getBreadcrumbs`), with a home link first. Renders an empty
+ * breadcrumb bar if there are none.
+ */
+export function Breadcrumbs({ items }: { items: BreadcrumbData[] }) {
   return (
-    <BreadcrumbsComponent className="text-base"> 
-      {breadcrumbs && breadcrumbs?.length > 0 && <BreadcrumbHome href="/" />}
+    <BreadcrumbsComponent className="text-base">
+      {items.length > 0 && <BreadcrumbHome href="/" />}
 
-      {breadcrumbs?.map((breadcrumb, index) => {
-        if ("url" in breadcrumb && breadcrumb.url) {
+      {items.map((breadcrumb, index) => {
+        if (breadcrumb.url) {
           return (
             <Breadcrumb className="text-base" key={`${breadcrumb.url}-${index}`} href={breadcrumb.url}>
               {breadcrumb.title}

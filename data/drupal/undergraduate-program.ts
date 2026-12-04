@@ -1,3 +1,4 @@
+import { cacheTag } from "next/cache";
 import { handleGraphQLError, query } from "@/lib/apollo";
 import { gql } from "@/lib/graphql";
 import { showUnpublishedContent } from "@/lib/show-unpublished-content";
@@ -21,7 +22,13 @@ function parse(degree: UndergraduateProgramFragment) {
   } as UndergraduateProgram;
 }
 
+/**
+ * Every undergraduate program type. Cached and tagged with the `TermUndergraduateProgramType` list tag.
+ */
 export async function getUndergraduateProgramTypes() {
+  "use cache";
+  cacheTag("TermUndergraduateProgramType");
+
   const { data, error } = await query({
     query: gql(/* gql */ `
       query UndergraduateProgramTypes {
@@ -161,7 +168,19 @@ async function getPublishedUndergraduatePrograms() {
   return programs.filter((program) => program.status).map(parse);
 }
 
+/**
+ * Every published undergraduate program (and unpublished ones in draft mode). Cached and tagged with the list tags of
+ * programs and of the degrees and terms they show, so saving any of them refreshes the list.
+ */
 export async function getUndergraduatePrograms() {
+  "use cache";
+  cacheTag(
+    "NodeUndergraduateProgram",
+    "NodeUndergraduateDegree",
+    "TermUndergraduateProgramType",
+    "TermUndergraduateProgramSearchTag"
+  );
+
   if (await showUnpublishedContent()) {
     return await getDraftUndergraduatePrograms();
   }
@@ -182,7 +201,6 @@ export async function getUndergraduateMajors() {
 }
 
 export async function getUndergraduateProgramByPath(path: string) {
-  const showUnpublished = await showUnpublishedContent();
   const route = await getRoute(path);
 
   if (!route) {
@@ -201,18 +219,29 @@ export async function getUndergraduateProgramByPath(path: string) {
     return null;
   }
 
-  const programQuery = gql(/* gql */ `
-    query UndergraduateProgramByID($id: ID!, $revision: ID = "latest") {
-      nodeUndergraduateProgram(id: $id, revision: $revision) {
-        ...UndergraduateProgram
-      }
-    }
-  `);
+  return getUndergraduateProgram(route.entity.id);
+}
+
+/**
+ * An undergraduate program by node id, or `null` if it's missing or unpublished (outside draft mode). Cached and
+ * tagged with the program's tag, e.g. `NodeUndergraduateProgram-12`.
+ */
+async function getUndergraduateProgram(id: string) {
+  "use cache";
+  cacheTag(`NodeUndergraduateProgram-${id}`);
+
+  const showUnpublished = await showUnpublishedContent();
 
   const { data, error } = await query({
-    query: programQuery,
+    query: gql(/* gql */ `
+      query UndergraduateProgramByID($id: ID!, $revision: ID = "latest") {
+        nodeUndergraduateProgram(id: $id, revision: $revision) {
+          ...UndergraduateProgram
+        }
+      }
+    `),
     variables: {
-      id: route.entity.id,
+      id: id,
       revision: showUnpublished ? "latest" : "current",
     },
   });
@@ -221,9 +250,11 @@ export async function getUndergraduateProgramByPath(path: string) {
     handleGraphQLError(error);
   }
 
-  if (!data) {
+  const program = data?.nodeUndergraduateProgram;
+
+  if (!program || (!program.status && !showUnpublished)) {
     return null;
   }
 
-  return data.nodeUndergraduateProgram as UndergraduateProgram | null;
+  return parse(program);
 }

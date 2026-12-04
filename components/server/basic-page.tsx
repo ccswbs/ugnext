@@ -1,8 +1,8 @@
 import { Layout, LayoutContent } from "@uoguelph/react-components/layout";
 import { Footer } from "@uoguelph/react-components/footer";
 import { Header } from "@/components/server/header";
-import { getPageContent, ProcessedBasicPage } from "@/data/drupal/basic-page";
-import { notFound } from "next/navigation";
+import { BasicPageNode, type ProcessedBasicPage } from "@/data/drupal/basic-page";
+import type { Breadcrumb } from "@/data/drupal/nodes/content-node";
 import { Breadcrumbs } from "@/components/server/breadcrumbs";
 import { Hero, HeroTitle, HeroVideo } from "@uoguelph/react-components/hero";
 import Image from "next/image";
@@ -11,20 +11,16 @@ import { Typography } from "@uoguelph/react-components/typography";
 import { WidgetSelector } from "@/components/client/widgets/widget-selector";
 import React from "react";
 import { CustomFooter } from "@/components/server/custom-footer";
+import { cacheTag } from "next/cache";
 import { DraftModeSiteButton } from "@/components/client/draft-mode/draft-mode-site-button";
 
-/* TODO: Re-enable this once caching for linked revalidation is fixed. */
-//import { cacheTag } from "next/cache";
-//import { toTitleCase } from "@/lib/string-utils";
-//import { getBasicPageLinkedCacheTags } from "@/data/drupal/linked-revalidation";
-
 export type BasicPageProps = {
-  id: string;
+  page: ProcessedBasicPage;
   pre?: React.ReactNode;
   post?: React.ReactNode;
 };
 
-function PageHero({ content }: { content: ProcessedBasicPage }) {
+function PageHero({ content, breadcrumbs }: { content: ProcessedBasicPage; breadcrumbs: Breadcrumb[] }) {
   if (content.image) {
     return (
       <>
@@ -46,20 +42,14 @@ function PageHero({ content }: { content: ProcessedBasicPage }) {
             ))}
         </Hero>
 
-        <Breadcrumbs
-          url={content.path ?? undefined}
-          primary_navigation={content.primaryNavigation?.menuName ?? undefined}
-        />
+        <Breadcrumbs items={breadcrumbs} />
       </>
     );
   }
 
   return (
     <>
-      <Breadcrumbs
-        url={content.path ?? undefined}
-        primary_navigation={content.primaryNavigation?.menuName ?? undefined}
-      />
+      <Breadcrumbs items={breadcrumbs} />
 
       <Container>
         <Typography type="h1" as="h1">
@@ -70,28 +60,19 @@ function PageHero({ content }: { content: ProcessedBasicPage }) {
   );
 }
 
-export async function BasicPage({ id, pre, post }: BasicPageProps) {
-  /* TODO: Re-enable this once caching for linked revalidation is fixed. */
-  //"use cache";
+/**
+ * Renders a basic page, including its header, breadcrumbs and footer.
+ *
+ * The rendered output is cached and tagged with the page's cache tags (e.g. `NodePage-123`), so the data fetched by
+ * the components below it (menus, breadcrumbs, custom footer, widgets) is cached with the page.
+ * `pre` and `post` are passed through without becoming part of the cache key.
+ */
+export async function BasicPage({ page, pre, post }: BasicPageProps) {
+  "use cache";
 
-  const page = await getPageContent(id);
+  cacheTag(...BasicPageNode.getCacheTags(page));
 
-  // Couldn't fetch content for this id.
-  if (!page) {
-    if (process.env.NODE_ENV === "development" && process.env.APP_ENV !== "live") {
-      console.warn(`Couldn't find content for basic page with id ${id}`);
-
-      if (process.env.ALWAYS_SHOW_PUBLISHED_CONTENT) {
-        console.warn("It's possible this page is not published. ALWAYS_SHOW_PUBLISHED_CONTENT is set to true.");
-      }
-    }
-
-    notFound();
-  }
-
-  /* TODO: Re-enable this once caching for linked revalidation is fixed. */
-  //const cacheTags = getBasicPageLinkedCacheTags(page);
-  //cacheTag(...cacheTags);
+  const breadcrumbs = await BasicPageNode.getBreadcrumbs(page);
 
   const customFooterID: string = page.primaryNavigation?.customFooter?.id ?? "";
   const { tags, units } = (page.tags ?? []).reduce(
@@ -115,11 +96,10 @@ export async function BasicPage({ id, pre, post }: BasicPageProps) {
     <Layout>
       <Header primaryNavigation={page.primaryNavigation}></Header>
 
-      {/* TODO: Re-enable this once caching for linked revalidation is fixed. */ }
-      {/* {page.primaryNavigation && <DraftModeSiteButton primaryNavigation={page.primaryNavigation} />} */}
+      {page.primaryNavigation && <DraftModeSiteButton primaryNavigation={page.primaryNavigation} />}
 
       <LayoutContent container={false}>
-        <PageHero content={page} />
+        <PageHero content={page} breadcrumbs={breadcrumbs} />
         {page?.heroWidgets
           ?.filter((widget) => widget.__typename === "ParagraphGraduateProgramSummary")
           .slice(0, 1)
