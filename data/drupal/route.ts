@@ -27,6 +27,11 @@ const ROUTE_INTERNAL_FRAGMENT = gql(/* gql */ `
   fragment InternalRoute on RouteInternal {
     entity {
       __typename
+      ... on EventInstanceUgEvent {
+        uuid
+        id
+        path
+      }
       ... on NodeArticle {
         uuid
         id

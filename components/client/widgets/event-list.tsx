@@ -8,7 +8,7 @@ import useSWR from "swr";
 import { useContext, useMemo } from "react";
 import { SectionContext } from "@/components/client/section";
 import type { SectionContextType } from "@/lib/types/section-context";
-import type { EventListFragment, EventSummaryFragment } from "@/lib/graphql/types";
+import type { EventListFragment, EventSeriesFragment } from "@/lib/graphql/types";
 import { FilterablePaginatedGrid } from "@/components/client/filterable-paginated-grid/filterable-paginated-grid";
 import { EventCard } from "@/components/client/events/event-card";
 import { FilterablePaginatedGridTextBox } from "@/components/client/filterable-paginated-grid/filterable-paginated-grid-textbox";
@@ -19,7 +19,7 @@ import { EVENT_COST_OPTIONS } from "@/lib/event-cost";
 const fetcher = (url: string) => fetch(url).then((res) => res.json());
 
 type EventsResponse = {
-  results: EventSummaryFragment[];
+  results: EventSeriesFragment[];
   totalPages: number;
   total: number;
 };
@@ -55,7 +55,7 @@ export const EventList = ({ data }: { data: EventListFragment }) => {
   // Check if simplified view is true
   const simplifiedView = (data.simplifiedView || isSecondaryColumn ? true : false);
 
-  // Helper function to render the Event Listing title
+  // Helper function to render the Event List title
   const renderTitle = () => {
     if (!data.title?.trim()) return null;
 
@@ -88,7 +88,7 @@ export const EventList = ({ data }: { data: EventListFragment }) => {
 
         <FilterablePaginatedGrid
           url={url}
-          render={(item: EventSummaryFragment) => <EventCard key={item.id} data={item} />}
+          render={(item: EventSeriesFragment) => <EventCard key={item.id} data={item} />}
           layout="list"
         >
           <FilterablePaginatedGridTextBox id="query" label="Search by keywords" />
@@ -142,10 +142,10 @@ export const EventList = ({ data }: { data: EventListFragment }) => {
                   <EventCard
                     key={event.id}
                     data={event}
-                    showSummary={!isSecondaryColumn && eventCount === 1}
+                    showSummary={!isSecondaryColumn}
                     simplifiedLayout={!isSecondaryColumn}
                     stackedDateFrom={stackedDateFrom}
-                    className={isSecondaryColumn ? "" : "border border-grey-light hover:border-grey-light-bg"}
+                    className={isSecondaryColumn ? "" : "border border-grey-light hover:border-grey-light-bg hover:bg-grey-light-bg"}
                   />
                 ))
               ) : (

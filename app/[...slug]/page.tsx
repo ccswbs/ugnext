@@ -5,6 +5,7 @@ import { Profile } from "@/components/server/profile";
 import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { getAllBasicPagePaths } from "@/data/drupal/basic-page";
 import { News } from "@/components/server/news";
+import { Event } from "@/components/server/event";
 
 type Props = {
   params: Promise<{ slug: string[] }>;
@@ -92,6 +93,8 @@ export default async function Page({ params }: Props) {
       break;
     case "NodeNews":
       return <News id={route.entity.id} />;
+    case "EventInstanceUgEvent":
+      return <Event id={route.entity.id} />;
     case "NodeProfile":
       return <Profile id={route.entity.uuid} />;
     case "NodeUndergraduateProgram":

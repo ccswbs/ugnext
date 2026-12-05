@@ -1,47 +1,48 @@
 import { gql } from "@/lib/graphql";
 import { getClient } from "@/lib/apollo";
 import { showUnpublishedContent } from "@/lib/show-unpublished-content";
-import { EventFragment } from "@/lib/graphql/types";
+import { EventSeriesFragment } from "@/lib/graphql/types";
 
-export const EVENT_SUMMARY = gql(/* gql */ `
-  fragment EventSummary on EventInstanceUgEvent {
+export const EVENT_SERIES = gql(/* gql */ `
+  fragment EventSeries on EventSeriesUgEvent {
     id
-    status
-    date {
-      start {
-        timestamp
-      }
+    body {
+      processed
+    }
+    customDate {
       end {
         timestamp
       }
+      start {
+        timestamp
+      }
     }
-    eventseriesId {
-      ... on EventSeriesUgEvent {
-        title
-        costDetails {
-          processed
-        }
-        costRange
-        summary
-        status
-        unit {
-          id
-          name
+    eventInstances {
+      ... on EventInstanceUgEvent {
+        id
+        path
+        date {
+          end {
+            timestamp
+          }
+          start {
+            timestamp
+          }
         }
       }
     }
-  }
-`);
-
-export const EVENT_FRAGMENT = gql(/* gql */ `
-  fragment Event on EventInstanceUgEvent {
-    ...EventSummary
-    eventseriesId {
-      ... on EventSeriesUgEvent {
-        body {
-          processed
-        }
-      }
+    path
+    recurType
+    status
+    title
+    costDetails {
+      processed
+    }
+    costRange
+    summary
+    unit {
+      id
+      name
     }
   }
 `);
@@ -53,9 +54,11 @@ export async function getEvents() {
   const { data, error } = await client.query({
     query: gql(/* gql */ `
       query GetEvents {
-        ugEventsEventInstances {
+        ugEventsEventSeries {
           results {
-            ...Event
+            ... on EventSeriesUgEvent {
+              ...EventSeries
+            }
           }
         }
       }
@@ -67,7 +70,7 @@ export async function getEvents() {
     return [];
   }
 
-  const results = (data?.ugEventsEventInstances?.results ?? []) as EventFragment[];
+  const results = (data?.ugEventsEventSeries?.results ?? []) as EventSeriesFragment[];
 
   return showUnpublished ? results : results.filter((event) => event.status);
 }
@@ -76,6 +79,19 @@ export async function getEvent(id: string) {
   const events = await getEvents();
 
   return events.find((event) => event.id === id) ?? null;
+}
+
+// Event pages are routed by instance, so resolve the instance along with the series it belongs to
+export async function getEventInstance(instanceId: string) {
+  const events = await getEvents();
+
+  for (const series of events) {
+    const instance = series.eventInstances.find((item) => item.id === instanceId);
+
+    if (instance) return { series, instance };
+  }
+
+  return null;
 }
 
 export const VALID_EVENT_PAGE_SIZES = [5, 10, 20, 25, 50];
@@ -99,13 +115,11 @@ export async function getFilteredEvents({ page = 0, pageSize = 20, query, units,
   const search = query?.trim().toLowerCase() ?? "";
 
   const filtered = (await getEvents()).filter((event) => {
-    const series = event.eventseriesId;
+    if (search && !`${event.title ?? ""} ${event.summary ?? ""}`.toLowerCase().includes(search)) return false;
 
-    if (search && !`${series?.title ?? ""} ${series?.summary ?? ""}`.toLowerCase().includes(search)) return false;
+    if (units?.length && !event.unit?.some((unit) => units.includes(unit.id))) return false;
 
-    if (units?.length && !series?.unit?.some((unit) => units.includes(unit.id))) return false;
-
-    if (cost?.length && !series?.costRange?.some((value) => cost.includes(String(value)))) return false;
+    if (cost?.length && !event.costRange?.some((value) => cost.includes(String(value)))) return false;
 
     return true;
   });
