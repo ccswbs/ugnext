@@ -88,21 +88,37 @@ async function slugToData(slug: string[]) {
   };
 }
 
-function getPageTitle(
-  studentType: UndergraduateAdmissionStudentType,
-  location: UndergraduateAdmissionLocation,
-  program: UndergraduateProgram
-) {
-  return `${program.title} Admission Requirements for ${studentType.name} Applicants in ${location.name}`;
+function PageTitle({
+  studentType,
+  location,
+  program,
+}: {
+  studentType: UndergraduateAdmissionStudentType;
+  location: UndergraduateAdmissionLocation;
+  program: UndergraduateProgram;
+}) {
+  return (
+    <div className="flex flex-col">
+      <Typography type="h2" as="h1" className="flex flex-col text-black mb-0 gap-2">
+        <span className="font-serif">{program.title} Admission Requirements</span>
+
+        <Typography type="h5" as="span" className="m-0">
+          Applicant Type: {studentType.name}
+        </Typography>
+        <Typography type="h5" as="span" className="m-0">
+          Curriculum: {location.name}
+        </Typography>
+      </Typography>
+    </div>
+  );
 }
 
 export async function generateMetadata({ params }: Props, parent: ResolvingMetadata): Promise<Metadata> {
   const { slug } = await params;
   const { studentType, location, program } = await slugToData(slug);
-  const title = getPageTitle(studentType, location, program);
 
   return {
-    title: title,
+    title: `${program.title} Admission Requirements for ${studentType.name} Applicants in ${location.name}`,
   };
 }
 
@@ -152,8 +168,6 @@ async function RequirementsPage({
     ...(drupalLocation ? [ContentNode.getEntityCacheTag(drupalLocation.__typename, drupalLocation.id)] : [])
   );
 
-  const title = getPageTitle(studentType, location, program);
-
   const showPaths = await showUnpublishedContent();
   const { sidebar, sections, paths } = await UndergraduateRequirementNode.getPageContent({
     studentType,
@@ -187,9 +201,7 @@ async function RequirementsPage({
           }}
         >
           <div>
-            <Typography type="h2" as="h1" className="block! text-black">
-              {title}
-            </Typography>
+            <PageTitle studentType={studentType} location={location} program={program} />
 
             {sections.length <= 0 ? (
               <Typography type="body" as="p">
