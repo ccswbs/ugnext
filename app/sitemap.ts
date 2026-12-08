@@ -3,11 +3,8 @@ import { BasicPageNode } from "@/data/drupal/basic-page";
 import { ProfileNode } from "@/data/drupal/profile";
 import { LegacyNewsNode } from "@/data/drupal/legacy-news";
 import { NewsNode } from "@/data/drupal/news";
-import { connection } from "next/server";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  await connection();
-
   const mappingFunc = (path: string) => ({ url: `https://www.uoguelph.ca${path}` });
 
   const basicPages = BasicPageNode.getAllPaths();
