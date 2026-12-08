@@ -6,10 +6,7 @@ import { NewsNode } from "@/data/drupal/news";
 import { connection } from "next/server";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  // TODO: Decide if this is necessary.
-  // Render on request rather than at build. Walking every node's paths takes longer than Next.js allows a "use cache"
-  // function during prerendering. The path lists are still cached, so only the first request after they expire is slow.
-  //await connection();
+  await connection();
 
   const mappingFunc = (path: string) => ({ url: `https://www.uoguelph.ca${path}` });
 
