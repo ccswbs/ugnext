@@ -30,7 +30,6 @@ import { Divider } from "@uoguelph/react-components/divider";
 import { UndergraduateAdmissionRequirementsSections } from "@/components/client/programs/undergraduate/undergraduate-admission-requirements-sections";
 import { getUndergraduateAdmissionLocations as getUndergraduateAdmissionLocationsYaml } from "@/data/yaml/programs/undergraduate";
 import { slugify } from "@/lib/string-utils";
-import { getPrimaryNavigation } from "@/data/drupal/primary-navigation";
 import { CustomFooter } from "@/components/server/custom-footer";
 
 type Props = {
@@ -76,21 +75,37 @@ async function slugToData(slug: string[]) {
   };
 }
 
-function getPageTitle(
-  studentType: UndergraduateAdmissionStudentType,
-  location: UndergraduateAdmissionLocation,
-  program: UndergraduateProgram
-) {
-  return `${program.title} Admission Requirements for ${studentType.name} Applicants in ${location.name}`;
+function PageTitle({
+  studentType,
+  location,
+  program,
+}: {
+  studentType: UndergraduateAdmissionStudentType;
+  location: UndergraduateAdmissionLocation;
+  program: UndergraduateProgram;
+}) {
+  return (
+    <div className="flex flex-col">
+      <Typography type="h2" as="h1" className="flex flex-col text-black mb-0 gap-2">
+        <span className="font-serif">{program.title} Admission Requirements</span>
+
+        <Typography type="h5" as="span" className="m-0">
+          Applicant Type: {studentType.name}
+        </Typography>
+        <Typography type="h5" as="span" className="m-0">
+          Curriculum: {location.name}
+        </Typography>
+      </Typography>
+    </div>
+  );
 }
 
 export async function generateMetadata({ params }: Props, parent: ResolvingMetadata): Promise<Metadata> {
   const { slug } = await params;
   const { studentType, location, program } = await slugToData(slug);
-  const title = getPageTitle(studentType, location, program);
 
   return {
-    title: title,
+    title: `${program.title} Admission Requirements for ${studentType.name} Applicants in ${location.name}`,
   };
 }
 
@@ -102,8 +117,6 @@ export default async function ProgramsUndergraduateRequirementsContent({ params 
   if (Array.isArray(program.degree) && program.degree.some((degree) => degree.id === "5225")) {
     redirect("/ovc/dvm-program-application/");
   }
-
-  const title = getPageTitle(studentType, location, program);
 
   const showPaths = await showUnpublishedContent();
   const { sidebar, sections, paths } = await getUndergraduateAdmissionRequirementPageContent(
@@ -130,9 +143,7 @@ export default async function ProgramsUndergraduateRequirementsContent({ params 
           }}
         >
           <div>
-            <Typography type="h2" as="h1" className="block! text-black">
-              {title}
-            </Typography>
+            <PageTitle studentType={studentType} location={location} program={program} />
 
             {sections.length <= 0 ? (
               <Typography type="body" as="p">

@@ -226,7 +226,7 @@ function UndergraduateAdmissionRequirementsLocationInternationalField() {
   const [query, setQuery] = useState("");
 
   return (
-    <Field>
+    <Field className={twJoin(location?.type === "curriculum" && "opacity-50")}>
       <Label>
         <Typography type={"h3"} as={"h3"}>
           Country
@@ -269,7 +269,7 @@ function UndergraduateAdmissionRequirementsLocationCurriculumField() {
   }, [locations]);
 
   const canadianCurriculum = useMemo(() => {
-    return curriculum.find((location) => location.name.toLowerCase() === "canadian curriculum") ?? null;
+    return curriculum.find((location) => location.name.toLowerCase() === "canadian provincial curriculum") ?? null;
   }, [curriculum]);
 
   const updateLocation = (value: UndergraduateAdmissionLocation | null) => {
@@ -285,7 +285,7 @@ function UndergraduateAdmissionRequirementsLocationCurriculumField() {
   };
 
   return (
-    <Field>
+    <Field className={twJoin(location?.type === "international" && "opacity-50")}>
       <Label>
         <Typography type={"h3"} as={"h3"}>
           Curriculum
