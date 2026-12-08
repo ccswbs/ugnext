@@ -214,11 +214,11 @@ export async function News({ id }: { id: string }) {
           <Section
             primary={[
               <NewsShareAndReadInfo article={article} key="share-and-read" />,
-              ...primaryWidgets.map((widget, index) => <WidgetSelector key={index} data={widget} />),
+              ...primaryWidgets.map((widget, index) => <WidgetSelector key={index} data={widget} primaryNavigation={article.primaryNavigation} />),
             ]}
             secondary={[
               <NewsSidebar article={article} key="sidebar" />,
-              ...secondaryWidgets.map((widget, index) => <WidgetSelector key={index} data={widget} />),
+              ...secondaryWidgets.map((widget, index) => <WidgetSelector key={index} data={widget} primaryNavigation={article.primaryNavigation} />),
             ]}
           />
         </div>
