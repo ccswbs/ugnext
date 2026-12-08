@@ -32,8 +32,6 @@ import { getUndergraduateAdmissionLocations as getUndergraduateAdmissionLocation
 import { slugify } from "@/lib/string-utils";
 import { CustomFooter } from "@/components/server/custom-footer";
 
-export const dynamic = "force-dynamic"; // REMOVE BEFORE MERGING
-
 type Props = {
   params: Promise<{ slug: string[] }>;
 };

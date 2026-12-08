@@ -16,8 +16,6 @@ import { UndergraduateAdmissionRequirementsSidebar } from "@/components/client/p
 import { CustomFooter } from "@/components/server/custom-footer";
 import React from "react";
 
-export const dynamic = "force-dynamic"; // REMOVE BEFORE MERGING
-
 export const metadata: Metadata = {
   title: "Undergraduate Admission Requirements",
 };
