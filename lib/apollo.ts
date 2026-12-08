@@ -1,14 +1,11 @@
 import { CombinedGraphQLErrors, HttpLink, ServerError } from "@apollo/client";
 import { registerApolloClient, ApolloClient, InMemoryCache } from "@apollo/client-integration-nextjs";
-import { showUnpublishedContent } from "@/lib/show-unpublished-content";
 import { PersistedQueryLink } from "@apollo/client/link/persisted-queries";
 import { RetryLink } from "@apollo/client/link/retry";
 import type { ErrorLike } from "@apollo/client";
 import { GraphQLFormattedError } from "graphql/error";
 import crypto from "node:crypto";
-import { BatchHttpLink } from "@apollo/client/link/batch-http";
 import introspection from "@/lib/graphql/possible-types";
-import { BaseHttpLink } from "@apollo/client/link/http";
 
 function sha256(data: string) {
   const hash = crypto.createHash("sha256");
