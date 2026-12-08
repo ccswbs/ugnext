@@ -44,6 +44,11 @@ export function WidgetSelector({
   const context = useContext(SectionContext);
   const inGrid = useContext(MediaGridContext);
 
+  // Nested WidgetSelectors (sections, tabs, grouped widgets, blocks) don't receive a primaryNavigation prop,
+  // so fall back to the value provided by the nearest ancestor WidgetSelector instead of resetting it to null.
+  const inheritedPrimaryNavigation = useContext(PrimaryNavigationContext);
+  const resolvedPrimaryNavigation = primaryNavigation ?? inheritedPrimaryNavigation;
+
   // Some widgets don't need extra vertical padding
   const noSpaceWidgets = [
     "ParagraphSectionButton",
@@ -116,7 +121,7 @@ export function WidgetSelector({
 
   const WidgetWithContext = () => {
     return (
-      <PrimaryNavigationContext.Provider value={primaryNavigation}>
+      <PrimaryNavigationContext.Provider value={resolvedPrimaryNavigation}>
         <Widget />
       </PrimaryNavigationContext.Provider>
     );
