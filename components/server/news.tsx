@@ -23,11 +23,17 @@ function NewsBreadcrumbs({ items }: { items: BreadcrumbData[] }) {
   return (
     <Breadcrumbs>
       <BreadcrumbHome href="/" />
-      {items.map((breadcrumb, index) => (
-        <Breadcrumb key={`${breadcrumb.url}-${index}`} href={breadcrumb.url ?? ""} as={Link}>
-          {breadcrumb.title}
-        </Breadcrumb>
-      ))}
+      {items.map((breadcrumb, index) => {
+        if (breadcrumb.url) {
+          return (
+            <Breadcrumb key={`${breadcrumb.url}-${index}`} href={breadcrumb.url} as={Link}>
+              {breadcrumb.title}
+            </Breadcrumb>
+          );
+        }
+
+        return <Breadcrumb key={`${breadcrumb.title}-${index}`}>{breadcrumb.title}</Breadcrumb>;
+      })}
     </Breadcrumbs>
   );
 }
