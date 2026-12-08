@@ -269,7 +269,7 @@ function UndergraduateAdmissionRequirementsLocationCurriculumField() {
   }, [locations]);
 
   const canadianCurriculum = useMemo(() => {
-    return curriculum.find((location) => location.name.toLowerCase() === "canadian curriculum") ?? null;
+    return curriculum.find((location) => location.name.toLowerCase() === "canadian provincial curriculum") ?? null;
   }, [curriculum]);
 
   const updateLocation = (value: UndergraduateAdmissionLocation | null) => {
