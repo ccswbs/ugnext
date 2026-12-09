@@ -28,8 +28,8 @@ function getNextConfig(): NextConfig {
   // Base config
   const config: NextConfig = {
     reactStrictMode: true,
-    cacheComponents: true,
-    partialPrefetching: true,
+    cacheComponents: process.env.NEXT_STATIC_OUTPUT !== "true",
+    partialPrefetching: process.env.NEXT_STATIC_OUTPUT !== "true",
     staticPageGenerationTimeout: parseInt(process.env.NEXT_PREBUILD_TIMEOUT ?? "60"),
     images: {
       remotePatterns: [
