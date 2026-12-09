@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAllNewsCategories } from "@/data/drupal/news";
+import { NewsNode } from "@/data/drupal/news";
 
 export async function GET(request: NextRequest) {
-  const categories = await getAllNewsCategories();
+  const categories = await NewsNode.getCategories();
 
   if (!categories) {
     return NextResponse.json({ error: "Failed to fetch news categories." }, { status: 500 });
