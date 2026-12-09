@@ -329,20 +329,16 @@ async function getSpotlightCardById(id: string): Promise<SpotlightCard | null> {
 }
 
 /**
- * The home page spotlights: the rank 1 hero and up to four cards. Cached and tagged with the `NodeSpotlight` list tag,
- * so saving any spotlight refreshes them (a new rank can change which ones show), plus each shown spotlight's own tag.
+ * The home page spotlights: the rank 1 hero and up to four cards. 
+ * Currently uncached due to Cache Components not supporting static exports yet
  */
 export async function getSpotlights() {
-  "use cache";
-  cacheTag("NodeSpotlight");
 
   if (process.env.USE_TESTING_DATA) {
     return getTestSpotlights();
   }
 
   const { hero, cards } = await getSpotlightIds();
-
-  cacheTag(...[...(hero ? [hero] : []), ...cards].map((spotlight) => `NodeSpotlight-${spotlight.id}`));
 
   return {
     hero: hero ? await getSpotlightHeroById(hero.id) : null,
