@@ -333,8 +333,8 @@ async function getSpotlightCardById(id: string): Promise<SpotlightCard | null> {
  * so saving any spotlight refreshes them (a new rank can change which ones show), plus each shown spotlight's own tag.
  */
 export async function getSpotlights() {
-  "use cache";
-  cacheTag("NodeSpotlight");
+  // "use cache";
+  // cacheTag("NodeSpotlight");
 
   if (process.env.USE_TESTING_DATA) {
     return getTestSpotlights();
@@ -342,7 +342,7 @@ export async function getSpotlights() {
 
   const { hero, cards } = await getSpotlightIds();
 
-  cacheTag(...[...(hero ? [hero] : []), ...cards].map((spotlight) => `NodeSpotlight-${spotlight.id}`));
+  // cacheTag(...[...(hero ? [hero] : []), ...cards].map((spotlight) => `NodeSpotlight-${spotlight.id}`));
 
   return {
     hero: hero ? await getSpotlightHeroById(hero.id) : null,
