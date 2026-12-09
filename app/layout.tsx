@@ -1,4 +1,4 @@
-import React from "react";
+import React, { Suspense } from "react";
 import Script from "next/script";
 import { GoogleTagManager } from "@next/third-parties/google";
 import { Metadata } from "next";
@@ -46,7 +46,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="en" className="h-full scroll-smooth" data-scroll-behavior="smooth">
       <body className="flex flex-col min-h-full">
-        <ScrollToTop />
+        {/* Reads the URL with usePathname, so it needs a Suspense boundary under Cache Components or it blocks
+            prerendering. It renders nothing, so there's no fallback. (DraftModeBanner doesn't need one: it only
+            renders in draft mode, which is never prerendered.) */}
+        <Suspense fallback={null}>
+          <ScrollToTop />
+        </Suspense>
         <Toaster />
 
         {process.env.WEB_COMPONENTS_CDN_PROVIDER === "jsdelivr" ||

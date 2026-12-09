@@ -1,5 +1,5 @@
-import { FullNewsArticle, getNewsArticle } from "@/data/drupal/news";
-import { notFound, redirect } from "next/navigation";
+import { NewsNode, type FullNewsArticle } from "@/data/drupal/news";
+import type { Breadcrumb as BreadcrumbData } from "@/data/drupal/nodes/content-node";
 import { Header } from "@/components/server/header";
 import React from "react";
 import { Layout, LayoutContent } from "@uoguelph/react-components/layout";
@@ -16,28 +16,24 @@ import { Link as UofGLink } from "@uoguelph/react-components/link";
 import { NewsTimeEstimate } from "@/components/client/news/news-time-estimate";
 import { ProcessedWidget } from "@/data/drupal/widgets";
 import { NewsShare } from "@/components/client/news/news-share";
+import { cacheTag } from "next/cache";
+import { DraftModeSiteButton } from "@/components/client/draft-mode/draft-mode-site-button";
 
-function NewsBreadcrumbs({ article }: { article: FullNewsArticle }) {
+function NewsBreadcrumbs({ items }: { items: BreadcrumbData[] }) {
   return (
     <Breadcrumbs>
       <BreadcrumbHome href="/" />
-      {article.unitHome.title && (
-        <Breadcrumb href={article.unitHome.url} as={Link}>
-          {article.unitHome.title}
-        </Breadcrumb>
-      )}
+      {items.map((breadcrumb, index) => {
+        if (breadcrumb.url) {
+          return (
+            <Breadcrumb key={`${breadcrumb.url}-${index}`} href={breadcrumb.url} as={Link}>
+              {breadcrumb.title}
+            </Breadcrumb>
+          );
+        }
 
-      {article.newsHome.title && (
-        <Breadcrumb href={article.newsHome.url} as={Link}>
-          {article.newsHome.title}
-        </Breadcrumb>
-      )}
-
-      {article.directory.title && (
-        <Breadcrumb href={article.directory.url} as={Link}>
-          {article.directory.title}
-        </Breadcrumb>
-      )}
+        return <Breadcrumb key={`${breadcrumb.title}-${index}`}>{breadcrumb.title}</Breadcrumb>;
+      })}
     </Breadcrumbs>
   );
 }
@@ -134,16 +130,18 @@ function NewsShareAndReadInfo({ article }: { article: FullNewsArticle }) {
   );
 }
 
-export async function News({ id }: { id: string }) {
-  const article = await getNewsArticle(id);
+/**
+ * Renders a news article, including its header, breadcrumbs and footer.
+ *
+ * The rendered output is cached and tagged with the article's cache tags (e.g. `NodeNews-123`), so the data fetched by
+ * the components below it (menus, custom footer, widgets) is cached with the article.
+ */
+export async function News({ article }: { article: FullNewsArticle }) {
+  "use cache";
 
-  if (!article) {
-    notFound();
-  }
+  cacheTag(...NewsNode.getCacheTags(article));
 
-  if (article.externallyLinked && article.externalLink && article.externalLink.url) {
-    redirect(article.externalLink.url);
-  }
+  const breadcrumbs = await NewsNode.getBreadcrumbs(article);
 
   const tags: string[] = [];
   const units: string[] = [];
@@ -189,7 +187,9 @@ export async function News({ id }: { id: string }) {
     <Layout>
       <Header primaryNavigation={article.primaryNavigation}></Header>
 
-      <NewsBreadcrumbs article={article} />
+      {article.primaryNavigation && <DraftModeSiteButton primaryNavigation={article.primaryNavigation} />}
+
+      <NewsBreadcrumbs items={breadcrumbs} />
 
       <LayoutContent container={true}>
         <div className="flex flex-col gap-5 mb-6">

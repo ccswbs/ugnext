@@ -1,3 +1,4 @@
+import { cacheTag } from "next/cache";
 import { GraduateProgramVariant, GraduateProgramRelatedLink } from "@/lib/types/graduate-program-variant";
 import { gql } from "@/lib/graphql";
 import { getClient, handleGraphQLError, query } from "@/lib/apollo";
@@ -20,7 +21,7 @@ export type GraduateProgramSearchableType = GraduateProgramSearchableTypeFragmen
 export type GraduateProgramType = GraduateProgramTypeFragment;
 
 export type GraduateProgramVariantResult = Pick<GraduateProgramVariant, "degrees" | "type"> & {
-  __typename: "GraduateProgram",
+  __typename: "GraduateProgram";
   id: string;
   title: string;
   url: string;
@@ -28,15 +29,18 @@ export type GraduateProgramVariantResult = Pick<GraduateProgramVariant, "degrees
 };
 
 function sortVariants(variants: GraduateProgramVariantFragment[]) {
-  const sortedVariants = [...variants].sort((a, b) => 
+  const sortedVariants = [...variants].sort((a, b) =>
     a.graduateProgramGrouping.name.localeCompare(b.graduateProgramGrouping.name)
   );
   return sortedVariants;
 }
 
 function parse(variant: GraduateProgramVariantFragment): GraduateProgramVariantResult {
-  const uniqueTypes = [...new Set(variant.graduateProgramType.flatMap(
-    item => item.searchableType !== null ? item.searchableType : []))];
+  const uniqueTypes = [
+    ...new Set(
+      variant.graduateProgramType.flatMap((item) => (item.searchableType !== null ? item.searchableType : []))
+    ),
+  ];
 
   return {
     __typename: "GraduateProgram",
@@ -44,13 +48,14 @@ function parse(variant: GraduateProgramVariantFragment): GraduateProgramVariantR
     title: variant.graduateProgramGrouping.name,
     url: variant.programUrl?.url ?? "",
     type: uniqueTypes,
-    degrees: variant.graduateProgramDegree?.map((degree) => ({
-      __typename: "GraduateDegree",
-      id: degree.id,
-      name: degree.name,
-      title: degree.name,
-      acronym: degree.acronym ?? undefined,
-    })) ?? [],
+    degrees:
+      variant.graduateProgramDegree?.map((degree) => ({
+        __typename: "GraduateDegree",
+        id: degree.id,
+        name: degree.name,
+        title: degree.name,
+        acronym: degree.acronym ?? undefined,
+      })) ?? [],
     tags: variant?.graduateProgramGrouping.tags?.map((tag) => tag.name) ?? [],
   };
 }
@@ -148,7 +153,21 @@ async function getPublishedGraduateProgramVariants() {
   return sortedVariants.filter((variant) => variant.status && variant.programUrl?.url).map(parse);
 }
 
+/**
+ * Every published graduate program variant (and unpublished ones in draft mode). Cached and tagged with the list tags
+ * of variants and of the terms they show, so saving any of them refreshes the list.
+ */
 export async function getGraduateProgramVariants() {
+  "use cache";
+  cacheTag(
+    "NodeGraduateProgramVariant",
+    "TermGraduateDegree",
+    "TermGraduateProgram",
+    "TermGraduateProgramType",
+    "TermGradProgramDescriptionList",
+    "TermGraduateProgramDelivery"
+  );
+
   if (await showUnpublishedContent()) {
     return await getDraftGraduateProgramVariants();
   }
@@ -156,7 +175,13 @@ export async function getGraduateProgramVariants() {
   return await getPublishedGraduateProgramVariants();
 }
 
+/**
+ * Every graduate program grouping. Cached and tagged with the `TermGraduateProgram` list tag.
+ */
 export async function getGraduatePrograms() {
+  "use cache";
+  cacheTag("TermGraduateProgram");
+
   const { data, error } = await query({
     query: gql(/* gql */ `
       query GraduatePrograms {
@@ -180,7 +205,13 @@ export async function getGraduatePrograms() {
   return data.termGraduatePrograms.nodes;
 }
 
+/**
+ * Every searchable graduate program type. Cached and tagged with the `TermGraduateProgramSearchableType` list tag.
+ */
 export async function getGraduateProgramSearchableTypes() {
+  "use cache";
+  cacheTag("TermGraduateProgramSearchableType");
+
   const { data, error } = await query({
     query: gql(/* gql */ `
       query GraduateProgramSearchableTypes {
@@ -204,7 +235,13 @@ export async function getGraduateProgramSearchableTypes() {
   return data.termGraduateProgramSearchableTypes.nodes;
 }
 
+/**
+ * Every graduate degree type. Cached and tagged with the `TermGraduateProgramDegreeType` list tag.
+ */
 export async function getGraduateProgramDegreeTypes() {
+  "use cache";
+  cacheTag("TermGraduateProgramDegreeType");
+
   const { data, error } = await query({
     query: gql(/* gql */ `
       query GraduateProgramDegreeTypes {
@@ -225,7 +262,7 @@ export async function getGraduateProgramDegreeTypes() {
     return [];
   }
 
-  return data.termGraduateProgramDegreeTypes.nodes
+  return data.termGraduateProgramDegreeTypes.nodes;
 }
 
 export const GRADUATE_ENTRY_APPLICATION_DEADLINE = gql(/* gql */ `
@@ -293,7 +330,7 @@ export const GRADUATE_PROGRAM_VARIANT = gql(/* gql */ `
     }
     graduateProgramGrouping {
       ...GraduateProgram
-    } 
+    }
     graduateProgramType {
       ...GraduateProgramType
     }
@@ -303,7 +340,7 @@ export const GRADUATE_PROGRAM_VARIANT = gql(/* gql */ `
     graduateDelivery {
       ...GraduateDelivery
     }
-    admissionLetterGrade{
+    admissionLetterGrade {
       name
     }
     admissionAverageMaxPerc
@@ -332,46 +369,48 @@ export function parseGraduateProgramVariant(
 
   const additionalRequirements: GraduateProgramRelatedLink[] = [];
   const programStructure: GraduateProgramRelatedLink[] = [];
-  const parseLinks = (variantLinksData: GraduateProgramLinkFragment[], programLinksData: GraduateProgramLinkFragment[]) => {
-
+  const parseLinks = (
+    variantLinksData: GraduateProgramLinkFragment[],
+    programLinksData: GraduateProgramLinkFragment[]
+  ) => {
     // Parse Variants first - these take precedence
     for (const item of variantLinksData) {
-      if(item.graduateRelatedLinkType?.name === "Additional Requirements"){
+      if (item.graduateRelatedLinkType?.name === "Additional Requirements") {
         additionalRequirements.push({
           type: "Additional Requirements",
           title: item.relatedLink?.title ?? "",
           url: item.relatedLink?.url ?? "",
           level: "variant",
-        })
-      } else if(item.graduateRelatedLinkType?.name === "Program Structure"){
+        });
+      } else if (item.graduateRelatedLinkType?.name === "Program Structure") {
         programStructure.push({
           type: "Program Structure",
           title: item.relatedLink?.title ?? "",
           url: item.relatedLink?.url ?? "",
           level: "variant",
-        })
+        });
       }
     }
 
     // Program Links are secondary
     for (const item of programLinksData) {
-      if(item.graduateRelatedLinkType?.name === "Additional Requirements"){
+      if (item.graduateRelatedLinkType?.name === "Additional Requirements") {
         additionalRequirements.push({
           type: "Additional Requirements",
           title: item.relatedLink?.title ?? "",
           url: item.relatedLink?.url ?? "",
           level: "program",
-        })
-      } else if(item.graduateRelatedLinkType?.name === "Program Structure"){
+        });
+      } else if (item.graduateRelatedLinkType?.name === "Program Structure") {
         programStructure.push({
           type: "Program Structure",
           title: item.relatedLink?.title ?? "",
           url: item.relatedLink?.url ?? "",
           level: "program",
-        })
+        });
       }
     }
-  }
+  };
 
   const duration: GraduateProgramVariant["duration"] = [];
   const deadlines: GraduateProgramVariant["deadlines"] = [];
@@ -409,7 +448,8 @@ export function parseGraduateProgramVariant(
       const isValidInternationalDate = !isNaN(internationalDate.getTime());
 
       isValidDomesticDate && domesticDate.setFullYear(Number.parseInt(item.domesticYear?.name ?? "") || currentYear);
-      isValidInternationalDate && internationalDate.setFullYear(Number.parseInt(item.internationalYear?.name ?? "") || currentYear);
+      isValidInternationalDate &&
+        internationalDate.setFullYear(Number.parseInt(item.internationalYear?.name ?? "") || currentYear);
 
       deadlines.push({
         term: item.entryTerm?.name,
@@ -442,13 +482,14 @@ export function parseGraduateProgramVariant(
 
   return {
     code: variant.graduateProgramCode ?? "",
-    degrees: variant.graduateProgramDegree?.map((degree) => ({
-      __typename: "GraduateDegree",
-      id: degree.id,
-      name: degree.name,
-      title: degree.name,
-      acronym: degree.acronym ?? undefined,
-    })) ?? [],
+    degrees:
+      variant.graduateProgramDegree?.map((degree) => ({
+        __typename: "GraduateDegree",
+        id: degree.id,
+        name: degree.name,
+        title: degree.name,
+        acronym: degree.acronym ?? undefined,
+      })) ?? [],
     type: variant.graduateProgramType,
     delivery: variant.graduateDelivery,
     average: {

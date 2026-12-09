@@ -5,31 +5,49 @@ import { Footer } from "@uoguelph/react-components/footer";
 import { Metadata } from "next";
 import { Grid } from "@uoguelph/react-components/grid";
 import {
-  getGeneralAdmissionRequirementPageContent,
   getUndergraduateAdmissionLocations,
   getUndergraduateAdmissionPrimaryNavigation,
   getUndergraduateAdmissionStudentTypes,
+  UndergraduateRequirementNode,
 } from "@/data/drupal/undergraduate-admission-requirements";
 import UndergraduateAdmissionRequirementsForm from "@/components/client/programs/undergraduate/undergraduate-admission-requirements-form";
 import { getUndergraduateMajors } from "@/data/drupal/undergraduate-program";
 import { UndergraduateAdmissionRequirementsSidebar } from "@/components/client/programs/undergraduate/undergraduate-admission-requirements-sidebar";
 import { CustomFooter } from "@/components/server/custom-footer";
 import React from "react";
+import { ContentNode } from "@/data/drupal/nodes/content-node";
+import { cacheTag } from "next/cache";
+import { DraftModeSiteButton } from "@/components/client/draft-mode/draft-mode-site-button";
+import { DraftModeRevalidateButton } from "@/components/client/draft-mode/draft-mode-revalidate-button";
 
 export const metadata: Metadata = {
   title: "Undergraduate Admission Requirements",
 };
 
+// Cached and tagged with the lists the form offers (student types, locations and programs), the general requirements
+// the sidebar comes from (through `getPageContent`), and the admission primary navigation.
 export default async function ProgramsUndergraduateRequirements() {
+  "use cache";
+
+  cacheTag("TermUndergraduateStudentType", "TermAdmissionLocation", "NodeUndergraduateProgram");
+
   const studentTypes = await getUndergraduateAdmissionStudentTypes();
   const locations = await getUndergraduateAdmissionLocations();
   const programs = await getUndergraduateMajors();
-  const { sidebar } = await getGeneralAdmissionRequirementPageContent();
+  const { sidebar } = await UndergraduateRequirementNode.getPageContent();
   const primaryNavigation = await getUndergraduateAdmissionPrimaryNavigation();
+  cacheTag(...ContentNode.primaryNavigationTags(primaryNavigation));
 
   return (
     <Layout>
       <Header primaryNavigation={primaryNavigation}></Header>
+
+      {primaryNavigation && <DraftModeSiteButton primaryNavigation={primaryNavigation} />}
+      <DraftModeRevalidateButton
+        tag={UndergraduateRequirementNode.typename}
+        label="Rebuild All Requirements Pages"
+        successMessage="Rebuilt all undergraduate admission requirements pages successfully!"
+      />
 
       <LayoutContent>
         <Grid

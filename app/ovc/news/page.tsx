@@ -7,13 +7,21 @@ import { Container } from "@uoguelph/react-components/container";
 import { Metadata } from "next";
 import { CustomFooter } from "@/components/server/custom-footer";
 import { getPrimaryNavigation } from "@/data/drupal/primary-navigation";
+import { OVC_CUSTOM_FOOTER_ID, OVC_PRIMARY_NAVIGATION_ID } from "@/data/drupal/legacy-news";
+import { ContentNode } from "@/data/drupal/nodes/content-node";
+import { cacheTag } from "next/cache";
 
 export const metadata: Metadata = {
   title: "Ontario Veterinary College News Hub",
 };
 
+// The article grid loads on the client, so the page itself only depends on the OVC primary navigation and custom
+// footer. It's cached and tagged with both.
 export default async function OVCNewsHub() {
-  const primaryNavigation = await getPrimaryNavigation("520");
+  "use cache";
+
+  const primaryNavigation = await getPrimaryNavigation(OVC_PRIMARY_NAVIGATION_ID);
+  cacheTag(...ContentNode.primaryNavigationTags(primaryNavigation));
 
   return (
     <Layout>
@@ -29,7 +37,7 @@ export default async function OVCNewsHub() {
         <OvcNewsGrid />
       </LayoutContent>
 
-      <CustomFooter id="758" />
+      <CustomFooter id={OVC_CUSTOM_FOOTER_ID} />
       <Footer></Footer>
     </Layout>
   );

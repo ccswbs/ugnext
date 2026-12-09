@@ -1,3 +1,4 @@
+import { cacheTag } from "next/cache";
 import { handleGraphQLError, query } from "@/lib/apollo";
 import { gql } from "@/lib/graphql";
 import type { UndergraduateDegreesQueryVariables } from "@/lib/graphql/types";
@@ -20,7 +21,13 @@ function parse(degree: UndergraduateDegreeFragment) {
   } as UndergraduateDegree;
 }
 
+/**
+ * Every undergraduate degree type. Cached and tagged with the `TermUndergraduateDegreeType` list tag.
+ */
 export async function getUndergraduateDegreeTypes() {
+  "use cache";
+  cacheTag("TermUndergraduateDegreeType");
+
   const { data, error } = await query({
     query: gql(/* gql */ `
       query UndergraduateDegreeTypes {
@@ -153,7 +160,14 @@ async function getPublishedUndergraduateDegrees() {
   return degrees.filter((degree) => degree.status).map(parse);
 }
 
+/**
+ * Every published undergraduate degree (and unpublished ones in draft mode). Cached and tagged with the list tags of
+ * degrees and of the terms they show, so saving any of them refreshes the list.
+ */
 export async function getUndergraduateDegrees() {
+  "use cache";
+  cacheTag("NodeUndergraduateDegree", "TermUndergraduateDegreeType", "TermUndergraduateProgramSearchTag");
+
   if (await showUnpublishedContent()) {
     return await getDraftUndergraduateDegrees();
   }

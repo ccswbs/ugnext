@@ -1,90 +1,52 @@
-import { getLegacyNewsArticle } from "@/data/drupal/legacy-news";
-import { Header } from "@/components/server/header";
-import { Layout, LayoutContent } from "@uoguelph/react-components/layout";
-import { Footer } from "@uoguelph/react-components/footer";
-import { HtmlParser } from "@/components/client/html-parser";
-import { Hero, HeroTitle } from "@uoguelph/react-components/hero";
-import Image from "next/image";
-import { Typography } from "@uoguelph/react-components/typography";
+import { LegacyNewsNode } from "@/data/drupal/legacy-news";
+import { LegacyNews } from "@/components/server/legacy-news";
 import { notFound } from "next/navigation";
-import { Container } from "@uoguelph/react-components/container";
-import { Metadata, ResolvingMetadata } from "next";
-import { getRoute } from "@/data/drupal/route";
-import { CustomFooter } from "@/components/server/custom-footer";
-import { getPrimaryNavigation } from "@/data/drupal/primary-navigation";
+import { Metadata } from "next";
+import { Suspense } from "react";
+import Loading from "@/app/loading";
 
 type Props = {
   params: Promise<{ id: string }>;
 };
 
-export async function generateMetadata({ params }: Props, parent: ResolvingMetadata): Promise<Metadata> {
-  const { id } = await params;
-  const route = await getRoute(`/node/${id}`);
+// With Cache Components, generateStaticParams must return at least one param so Next.js can validate the route at build
+// time. The placeholder isn't a node id, so it renders the 404 page. Every article is rendered on demand.
+const PLACEHOLDER_PARAMS = [{ id: "__placeholder__" }];
 
-  if (route && route.__typename === "RouteInternal" && route?.entity && "title" in route.entity) {
-    return {
-      title: route.entity.title,
-    };
-  }
-
-  return {};
+export async function generateStaticParams() {
+  // Static exports don't use Cache Components, so an empty list is allowed there.
+  return process.env.NEXT_STATIC_OUTPUT === "true" ? [] : PLACEHOLDER_PARAMS;
 }
 
-export default async function OVCNewsArticle({ params }: Props) {
-  const { id } = await params;
-  const content = await getLegacyNewsArticle(id);
-  const primaryNavigation = await getPrimaryNavigation("520");
+/** Node ids are numeric. Anything else can't be an article, so skip the Drupal query. */
+function isNodeID(id: string) {
+  return /^\d+$/.test(id);
+}
 
-  if (!content) {
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { id } = await params;
+  const article = isNodeID(id) ? await LegacyNewsNode.fetch(id) : null;
+
+  return article ? LegacyNewsNode.getMetadata(article) : {};
+}
+
+// params is read inside Suspense so Next.js can prerender a shell for this route and serve it instantly. The rendered
+// article is then cached for that URL.
+export default function OVCNewsArticle({ params }: Props) {
+  return (
+    <Suspense fallback={<Loading />}>
+      <OVCNewsArticleContent params={params} />
+    </Suspense>
+  );
+}
+
+async function OVCNewsArticleContent({ params }: Props) {
+  const { id } = await params;
+  const article = isNodeID(id) ? await LegacyNewsNode.fetch(id) : null;
+
+  if (!article) {
     notFound();
   }
 
-  const date = new Date(content.created.time);
-
-  return (
-    <Layout>
-      <Header primaryNavigation={primaryNavigation}></Header>
-
-      <LayoutContent container={false}>
-        {content.heroImage && !content.doNotDisplayImage ? (
-          <Hero
-            variant="basic"
-            src={content.heroImage.image.url}
-            alt={content.heroImage.image.alt ?? ""}
-            height={content.heroImage.image.height}
-            width={content.heroImage.image.width}
-            priority
-            as={Image}
-          >
-            <HeroTitle>{content.title}</HeroTitle>
-          </Hero>
-        ) : (
-          <Container>
-            <Typography type="h1" as="h1" className="mb-0">
-              {content?.title}
-            </Typography>
-          </Container>
-        )}
-
-        <Container className="pt-4">
-          <Typography type="body">
-            Posted on{" "}
-            {date.toLocaleString("en-US", {
-              weekday: "long",
-              month: "long",
-              day: "2-digit",
-              year: "numeric",
-            })}
-          </Typography>
-
-          <div className="py-4">
-            <HtmlParser key={content.id} html={content.body?.processed} instructions={undefined} />
-          </div>
-        </Container>
-      </LayoutContent>
-
-      <CustomFooter id="758" />
-      <Footer></Footer>
-    </Layout>
-  );
+  return <LegacyNews article={article} />;
 }
