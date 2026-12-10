@@ -627,15 +627,25 @@ export type ProcessedWidget =
   | ProcessedGraduateProgramSummary
   | ProcessedSection;
 
+/** Page size of the searches that fill featured news widgets. */
+const FEATURED_NEWS_PAGE_SIZE = 20;
+
 export class WidgetProcessor {
   public excludeNewsArticles: Set<string>;
   private draft?: boolean;
 
   /**
-   * Featured news widgets fill up from searches that skip articles earlier widgets already show, so they run one after
-   * another in page order. Each one chains onto this. Other widgets run in parallel.
+   * Featured news widgets fill up from searches that skip articles earlier widgets already show. The searches all run
+   * at once (see `prefetchFeaturedNews`), but the articles are handed out in page order: each widget chains onto this,
+   * so widgets higher on the page get the newest articles and no article appears twice.
    */
   private featuredNewsQueue: Promise<unknown> = Promise.resolve();
+
+  /**
+   * How many articles the featured news widgets processed so far may take from their searches, in page order. A
+   * widget's search fetches enough results to cover its own share plus everything the widgets before it could take.
+   */
+  private featuredNewsSearchShares: number[] = [];
 
   /**
    * Cache tags for the other content the processed widgets show, e.g. `NodeNews-123` for a featured article.
@@ -655,8 +665,8 @@ export class WidgetProcessor {
    * Shows a featured news widget's hand-picked articles, then fills it up to its count from a search.
    *
    * The hand-picked articles are reserved straight away, before any widget searches, so no widget's search can show an
-   * article another widget picked. The search then waits for earlier featured news widgets to finish, so widgets
-   * higher on the page get the newest articles and no article appears twice.
+   * article another widget picked. The search starts right away too, alongside the other widgets' searches, and the
+   * results are handed out in page order once earlier featured news widgets have taken theirs.
    */
   private processFeaturedNews(data: FeaturedNewsFragment): Promise<ProcessedFeaturedNews> {
     const picked: NonNullable<FeaturedNewsFragment["articles"]> = [];
@@ -675,7 +685,15 @@ export class WidgetProcessor {
       this.cacheTags.add(ContentNode.getEntityCacheTag(NewsNode.typename, article.id));
     }
 
-    const result = this.featuredNewsQueue.then(() => this.fillFeaturedNews(data, picked));
+    const share = Math.max(data.count - picked.length, 0);
+    const earlierShares = this.featuredNewsSearchShares.reduce((total, value) => total + value, 0);
+    this.featuredNewsSearchShares.push(share);
+
+    const prefetched = this.prefetchFeaturedNews(data, share, earlierShares);
+    // Handled when the widget's turn comes. This stops an unhandled rejection if an earlier widget fails first.
+    prefetched.catch(() => {});
+
+    const result = this.featuredNewsQueue.then(() => this.fillFeaturedNews(data, picked, prefetched));
     this.featuredNewsQueue = result.catch(() => {});
 
     if (!this.draft) {
@@ -695,15 +713,50 @@ export class WidgetProcessor {
     });
   }
 
-  private async fillFeaturedNews(
-    data: FeaturedNewsFragment,
-    picked: NonNullable<FeaturedNewsFragment["articles"]>
-  ): Promise<ProcessedFeaturedNews> {
-    const filters = {
+  private static getFeaturedNewsFilters(data: FeaturedNewsFragment) {
+    return {
       units: data.units?.map((unit) => unit.id) ?? [],
       categories: data.categories?.map((category) => category.id) ?? [],
       tags: data.tags?.map((tag) => tag.id) ?? [],
     };
+  }
+
+  /**
+   * Fetches every search page a featured news widget could need, all at once.
+   *
+   * The widget skips articles that are hand-picked anywhere on the page or taken by an earlier widget's search. So it
+   * needs at most its own share, plus every hand-picked article, plus the earlier widgets' shares. Waits a microtask
+   * first, so every widget on the page has reserved its hand-picked articles.
+   */
+  private async prefetchFeaturedNews(data: FeaturedNewsFragment, share: number, earlierShares: number) {
+    if (share === 0) {
+      return [];
+    }
+
+    await Promise.resolve();
+
+    const filters = WidgetProcessor.getFeaturedNewsFilters(data);
+    const needed = share + this.excludeNewsArticles.size + earlierShares;
+    const pages = Math.ceil(needed / FEATURED_NEWS_PAGE_SIZE);
+
+    // Pages past the last one come back empty, which the fill ignores.
+    return Promise.all(
+      Array.from({ length: pages }, (_, page) =>
+        NewsNode.search({ page, pageSize: FEATURED_NEWS_PAGE_SIZE, ...filters, latestRevisions: false })
+      )
+    );
+  }
+
+  /**
+   * Fills a featured news widget up to its count from its prefetched search pages, skipping articles already shown.
+   * Runs in page order (see `processFeaturedNews`). Fetches further pages only if the prefetched ones run out.
+   */
+  private async fillFeaturedNews(
+    data: FeaturedNewsFragment,
+    picked: NonNullable<FeaturedNewsFragment["articles"]>,
+    prefetched: Promise<Awaited<ReturnType<typeof NewsNode.search>>[]>
+  ): Promise<ProcessedFeaturedNews> {
+    const filters = WidgetProcessor.getFeaturedNewsFilters(data);
     const articles: (NonNullable<FeaturedNewsFragment["articles"]>[number] | NewsWithoutContentFragment)[] = [
       ...picked,
     ];
@@ -715,12 +768,15 @@ export class WidgetProcessor {
       }
     }
 
+    const pages = await prefetched;
     let page = 0;
     let totalPages = 1;
 
     while (articles.length < data.count && page < totalPages) {
       // Latest revisions are fetched after the queue, only for the articles shown (see `processFeaturedNews`).
-      const extra = await NewsNode.search({ page, pageSize: 20, ...filters, latestRevisions: false });
+      const extra =
+        pages[page] ??
+        (await NewsNode.search({ page, pageSize: FEATURED_NEWS_PAGE_SIZE, ...filters, latestRevisions: false }));
 
       for (const article of extra.results) {
         if (articles.length >= data.count) {

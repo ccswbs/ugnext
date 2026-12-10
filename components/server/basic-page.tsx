@@ -2,7 +2,6 @@ import { Layout, LayoutContent } from "@uoguelph/react-components/layout";
 import { Footer } from "@uoguelph/react-components/footer";
 import { Header } from "@/components/server/header";
 import { BasicPageNode, type ProcessedBasicPage } from "@/data/drupal/basic-page";
-import type { Breadcrumb } from "@/data/drupal/nodes/content-node";
 import { Breadcrumbs } from "@/components/server/breadcrumbs";
 import { Hero, HeroTitle, HeroVideo } from "@uoguelph/react-components/hero";
 import Image from "next/image";
@@ -20,7 +19,16 @@ export type BasicPageProps = {
   post?: React.ReactNode;
 };
 
-function PageHero({ content, breadcrumbs }: { content: ProcessedBasicPage; breadcrumbs: Breadcrumb[] }) {
+/**
+ * Fetches and renders the page's breadcrumbs. A component of its own so the lookup runs alongside the header, footer
+ * and widgets instead of holding them up.
+ */
+async function PageBreadcrumbs({ page }: { page: ProcessedBasicPage }) {
+  const breadcrumbs = await BasicPageNode.getBreadcrumbs(page);
+  return <Breadcrumbs items={breadcrumbs} />;
+}
+
+function PageHero({ content }: { content: ProcessedBasicPage }) {
   if (content.image) {
     return (
       <>
@@ -38,18 +46,23 @@ function PageHero({ content, breadcrumbs }: { content: ProcessedBasicPage; bread
             ?.filter((widget) => widget.__typename === "ParagraphModalVideoWidget")
             .slice(0, 1)
             .map((widget) => (
-              <HeroVideo key={`hero-video-${widget.video.name}`} src={widget.video.url} title={widget.video.name} transcript={widget.video.transcript?.url} />
+              <HeroVideo
+                key={`hero-video-${widget.video.name}`}
+                src={widget.video.url}
+                title={widget.video.name}
+                transcript={widget.video.transcript?.url}
+              />
             ))}
         </Hero>
 
-        <Breadcrumbs items={breadcrumbs} />
+        <PageBreadcrumbs page={content} />
       </>
     );
   }
 
   return (
     <>
-      <Breadcrumbs items={breadcrumbs} />
+      <PageBreadcrumbs page={content} />
 
       <Container>
         <Typography type="h1" as="h1">
@@ -71,8 +84,6 @@ export async function BasicPage({ page, pre, post }: BasicPageProps) {
   "use cache";
 
   cacheTag(...BasicPageNode.getCacheTags(page));
-
-  const breadcrumbs = await BasicPageNode.getBreadcrumbs(page);
 
   const customFooterID: string = page.primaryNavigation?.customFooter?.id ?? "";
   const { tags, units } = (page.tags ?? []).reduce(
@@ -99,7 +110,7 @@ export async function BasicPage({ page, pre, post }: BasicPageProps) {
       {page.primaryNavigation && <DraftModeSiteButton primaryNavigation={page.primaryNavigation} />}
 
       <LayoutContent container={false}>
-        <PageHero content={page} breadcrumbs={breadcrumbs} />
+        <PageHero content={page} />
         {page?.heroWidgets
           ?.filter((widget) => widget.__typename === "ParagraphGraduateProgramSummary")
           .slice(0, 1)

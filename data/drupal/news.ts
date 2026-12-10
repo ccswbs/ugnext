@@ -86,6 +86,14 @@ export const NEWS_FRAGMENT = gql(/* gql */ `
       __typename
       ...MetaProperty
     }
+    ogImage: hero {
+      image {
+        alt
+        variations(styles: OPENGRAPH_IMAGE) {
+          url
+        }
+      }
+    }
     widgets {
       __typename
       ...GeneralText
@@ -325,7 +333,13 @@ export class NewsNode extends ContentNode {
   }
 
   static getMetadata(article: FullNewsArticle) {
-    return ContentNode.buildMetadata({ title: article.title, metatags: article.metatag });
+    const ogImage = article.ogImage?.image?.variations?.[0];
+
+    return ContentNode.buildMetadata({
+      title: article.title,
+      metatags: article.metatag,
+      image: ogImage ? { url: ogImage.url, alt: article.ogImage?.image?.alt } : null,
+    });
   }
 
   /**
