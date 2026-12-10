@@ -115,6 +115,10 @@ export const { getClient, query } = registerApolloClient(() => {
     defaultOptions: {
       query: {
         errorPolicy: "all",
+        // The client is created per request and results are cached by Next.js ("use cache"), so Apollo's cache is
+        // never read back. Skipping it saves normalizing and re-reading every response, which is costly for large
+        // widget queries.
+        fetchPolicy: "no-cache",
       },
       watchQuery: {
         errorPolicy: "all",
