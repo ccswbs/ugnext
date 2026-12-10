@@ -39,6 +39,15 @@ export type ProfileProps = {
 };
 
 /**
+ * Fetches and renders the profile's breadcrumbs. A component of its own so the lookup runs alongside the header and
+ * the rest of the profile instead of holding them up.
+ */
+async function ProfileBreadcrumbs({ profile }: { profile: ProfileFragment }) {
+  const breadcrumbs = await ProfileNode.getBreadcrumbs(profile);
+  return <Breadcrumbs items={breadcrumbs} />;
+}
+
+/**
  * Renders a profile, including its header, breadcrumbs and footer.
  *
  * The rendered output is cached and tagged with the profile's cache tags (e.g. `NodeProfile-123`), so the data fetched
@@ -50,8 +59,6 @@ export async function Profile({ profile, pre, post }: ProfileProps) {
 
   cacheTag(...ProfileNode.getCacheTags(profile));
 
-  const breadcrumbs = await ProfileNode.getBreadcrumbs(profile);
-
   // The markup below was written against the hand-written FullProfile type.
   const content = profile as unknown as ProfileContent;
 
@@ -62,7 +69,7 @@ export async function Profile({ profile, pre, post }: ProfileProps) {
       {profile.primaryNavigation && <DraftModeSiteButton primaryNavigation={profile.primaryNavigation} />}
 
       <LayoutContent container={false}>
-        <Breadcrumbs items={breadcrumbs} />
+        <ProfileBreadcrumbs profile={profile} />
         <Container>
           <Typography type="h1" as="h1" className="mb-4">
             {content?.title}
