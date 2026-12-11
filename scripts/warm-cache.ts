@@ -11,7 +11,7 @@ import { XML } from "bun";
 
 const num = (name: string, fallback: number) => Number(process.env[name] || fallback);
 
-const BASE_URL = (process.env.WARM_BASE_URL || "https://www.uoguelph.ca").replace(/\/+$/, "");
+const BASE_URL = (process.env.WARM_BASE_URL || "https://ugnext.netlify.app").replace(/\/+$/, "");
 const SITEMAP_URL = process.env.WARM_SITEMAP_URL || `${BASE_URL}/sitemap.xml`;
 const CONCURRENCY = num("WARM_CONCURRENCY", 2);
 const DELAY_MS = num("WARM_DELAY_MS", 1_000); // Pause after each request, per worker
