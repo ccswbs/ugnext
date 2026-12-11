@@ -179,40 +179,43 @@ export class LegacyNewsNode extends ContentNode {
    */
   static async getAllPaths() {
     "use cache";
-    cacheLife("hours");
-    cacheTag(LegacyNewsNode.typename);
+    cacheLife("days");
+    cacheTag("sitemap");
 
     const client = getClient();
     const pathQuery = gql(/* gql */ `
-      query LegacyNewsIDs($cursor: Cursor) {
-        nodeArticles(after: $cursor, first: 100) {
-          nodes {
-            __typename
-            id
-            status
-          }
+      query LegacyNewsIDs($page: Int!) {
+        content(filter: { type: "article", status: true }, page: $page, pageSize: 100) {
           pageInfo {
-            hasNextPage
-            endCursor
+            total
+          }
+          results {
+            __typename
+            ... on NodeArticle {
+              id
+            }
           }
         }
       }
     `);
 
-    return ContentNode.collectPaths(async (cursor) => {
-      const { data, error } = await client.query({ query: pathQuery, variables: { cursor } });
+    return ContentNode.collectViewPaths(async (page) => {
+      const { data, error } = await client.query({ query: pathQuery, variables: { page } });
 
       if (error) {
         handleGraphQLError(error);
       }
 
-      if (!data?.nodeArticles) {
+      const content = data?.content;
+      if (!content) {
         return null;
       }
 
       return {
-        nodes: data.nodeArticles.nodes.map((node) => ({ status: node.status, path: `/ovc/news/node/${node.id}` })),
-        pageInfo: data.nodeArticles.pageInfo,
+        total: content.pageInfo.total,
+        paths: content.results
+          .filter((node) => node.__typename === "NodeArticle")
+          .map((node) => `/ovc/news/node/${node.id}`),
       };
     });
   }

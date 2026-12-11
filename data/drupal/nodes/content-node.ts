@@ -210,4 +210,37 @@ export abstract class ContentNode {
 
     return paths;
   }
+
+  /**
+   * Fetches all pages of a `content` view query in parallel, returning the paths of published nodes.
+   *
+   * @param fetchPage Fetches one 0-indexed page of up to 100 items, returning `total` and extracted paths.
+   */
+  static async collectViewPaths(
+    fetchPage: (page: number) => Promise<{ total: number; paths: string[] } | null>,
+    concurrency = 8
+  ) {
+    const first = await fetchPage(0);
+    if (!first || first.total === 0) {
+      return first?.paths ?? [];
+    }
+
+    const totalPages = Math.ceil(first.total / 100);
+    const pages: string[][] = [first.paths];
+    let next = 1;
+
+    await Promise.all(
+      Array.from({ length: Math.min(concurrency, totalPages - 1) }, async () => {
+        while (next < totalPages) {
+          const pageIndex = next++;
+          const page = await fetchPage(pageIndex);
+          if (page) {
+            pages[pageIndex] = page.paths;
+          }
+        }
+      })
+    );
+
+    return pages.flat();
+  }
 }

@@ -191,39 +191,48 @@ export class BasicPageNode extends ContentNode {
   }
 
   /**
-   * Paths of every published basic page, cached for hours and tagged `NodePage`.
+   * Paths of every published basic page, cached for days and tagged `sitemap`.
    */
   static async getAllPaths() {
     "use cache";
-    cacheLife("hours");
-    cacheTag(BasicPageNode.typename);
+    cacheLife("days");
+    cacheTag("sitemap");
 
     const client = getClient();
     const pathQuery = gql(/* gql */ `
-      query BasicPagePaths($cursor: Cursor) {
-        nodePages(after: $cursor, first: 100) {
-          nodes {
-            __typename
-            id
-            status
-            path
-          }
+      query BasicPagePaths($page: Int!) {
+        content(filter: { type: "page", status: true }, page: $page, pageSize: 100) {
           pageInfo {
-            hasNextPage
-            endCursor
+            total
+          }
+          results {
+            __typename
+            ... on NodePage {
+              path
+            }
           }
         }
       }
     `);
 
-    return ContentNode.collectPaths(async (cursor) => {
-      const { data, error } = await client.query({ query: pathQuery, variables: { cursor } });
+    return ContentNode.collectViewPaths(async (page) => {
+      const { data, error } = await client.query({ query: pathQuery, variables: { page } });
 
       if (error) {
         handleGraphQLError(error);
       }
 
-      return data?.nodePages ?? null;
+      const content = data?.content;
+      if (!content) {
+        return null;
+      }
+
+      return {
+        total: content.pageInfo.total,
+        paths: content.results
+          .map((node) => (node.__typename === "NodePage" ? node.path : null))
+          .filter((path): path is string => typeof path === "string"),
+      };
     });
   }
 }

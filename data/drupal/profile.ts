@@ -353,39 +353,48 @@ export class ProfileNode extends ContentNode {
   }
 
   /**
-   * Paths of every published profile, cached for hours and tagged `NodeProfile`.
+   * Paths of every published profile, cached for days and tagged `sitemap`.
    */
   static async getAllPaths() {
     "use cache";
-    cacheLife("hours");
-    cacheTag(ProfileNode.typename);
+    cacheLife("days");
+    cacheTag("sitemap");
 
     const client = getClient();
     const pathQuery = gql(/* gql */ `
-      query ProfilePagePaths($cursor: Cursor) {
-        nodeProfiles(after: $cursor, first: 100) {
-          nodes {
-            __typename
-            id
-            status
-            path
-          }
+      query ProfilePagePaths($page: Int!) {
+        content(filter: { type: "profile", status: true }, page: $page, pageSize: 100) {
           pageInfo {
-            hasNextPage
-            endCursor
+            total
+          }
+          results {
+            __typename
+            ... on NodeProfile {
+              path
+            }
           }
         }
       }
     `);
 
-    return ContentNode.collectPaths(async (cursor) => {
-      const { data, error } = await client.query({ query: pathQuery, variables: { cursor } });
+    return ContentNode.collectViewPaths(async (page) => {
+      const { data, error } = await client.query({ query: pathQuery, variables: { page } });
 
       if (error) {
         handleGraphQLError(error);
       }
 
-      return data?.nodeProfiles ?? null;
+      const content = data?.content;
+      if (!content) {
+        return null;
+      }
+
+      return {
+        total: content.pageInfo.total,
+        paths: content.results
+          .map((node) => (node.__typename === "NodeProfile" ? node.path : null))
+          .filter((path): path is string => typeof path === "string"),
+      };
     });
   }
 

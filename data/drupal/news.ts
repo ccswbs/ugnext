@@ -329,12 +329,12 @@ export class NewsNode extends ContentNode {
   }
 
   /**
-   * Paths of every published news article, cached for hours and tagged `NodeNews`.
+   * Paths of every published news article, cached for days and tagged `sitemap`.
    */
   static async getAllPaths() {
     "use cache";
-    cacheLife("hours");
-    cacheTag(NewsNode.typename);
+    cacheLife("days");
+    cacheTag("sitemap");
 
     const client = getClient();
     const pathQuery = gql(/* gql */ `
