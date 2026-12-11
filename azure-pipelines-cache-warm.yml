@@ -31,11 +31,10 @@ parameters:
 
 variables:
   # Optional overrides. Define these in the pipeline's Variables UI to tune without editing this file.
-  # WARM_CONCURRENCY: 3
-  # WARM_RATE_PER_SECOND: 2
-  # WARM_BATCH_SIZE: 100
-  # WARM_BATCH_PAUSE_MS: 10000
-  # WARM_PRIORITY_PATHS: /,/programs,/admission
+  # WARM_CONCURRENCY: 2
+  # WARM_DELAY_MS: 1000
+  # WARM_TIMEOUT_MS: 60000
+  # WARM_RETRIES: 2
   - name: NETLIFY_SSL_URL
     value: ${{ parameters.NetlifyDeploySucceeded.ssl_url }}
   - name: NETLIFY_COMMIT
