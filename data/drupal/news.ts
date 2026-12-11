@@ -329,39 +329,48 @@ export class NewsNode extends ContentNode {
   }
 
   /**
-   * Paths of every published news article, cached for hours and tagged `NodeNews`.
+   * Paths of every published news article, cached for days and tagged `NodeNewsPaths`.
    */
   static async getAllPaths() {
     "use cache";
-    cacheLife("hours");
-    cacheTag(NewsNode.typename);
+    cacheLife("days");
+    cacheTag(`${NewsNode.typename}-Paths`);
 
     const client = getClient();
     const pathQuery = gql(/* gql */ `
-      query NewsPaths($cursor: Cursor) {
-        nodeNewsItems(after: $cursor, first: 100) {
-          nodes {
-            __typename
-            id
-            status
-            path
-          }
+      query NewsPaths($page: Int!) {
+        content(filter: { type: "news", status: true }, page: $page, pageSize: 100) {
           pageInfo {
-            hasNextPage
-            endCursor
+            total
+          }
+          results {
+            __typename
+            ... on NodeNews {
+              path
+            }
           }
         }
       }
     `);
 
-    return ContentNode.collectPaths(async (cursor) => {
-      const { data, error } = await client.query({ query: pathQuery, variables: { cursor } });
+    return ContentNode.collectPaths(async (page) => {
+      const { data, error } = await client.query({ query: pathQuery, variables: { page } });
 
       if (error) {
         handleGraphQLError(error);
       }
 
-      return data?.nodeNewsItems ?? null;
+      const content = data?.content;
+      if (!content) {
+        return null;
+      }
+
+      return {
+        total: content.pageInfo.total,
+        paths: content.results
+          .map((node) => (node.__typename === "NodeNews" ? node.path : null))
+          .filter((path): path is string => typeof path === "string"),
+      };
     });
   }
 
