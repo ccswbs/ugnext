@@ -353,12 +353,12 @@ export class ProfileNode extends ContentNode {
   }
 
   /**
-   * Paths of every published profile, cached for days and tagged `sitemap`.
+   * Paths of every published profile, cached for days and tagged `NodeProfilePaths`.
    */
   static async getAllPaths() {
     "use cache";
     cacheLife("days");
-    cacheTag("sitemap");
+    cacheTag(`${ProfileNode.typename}-Paths`);
 
     const client = getClient();
     const pathQuery = gql(/* gql */ `
@@ -377,7 +377,7 @@ export class ProfileNode extends ContentNode {
       }
     `);
 
-    return ContentNode.collectViewPaths(async (page) => {
+    return ContentNode.collectPaths(async (page) => {
       const { data, error } = await client.query({ query: pathQuery, variables: { page } });
 
       if (error) {

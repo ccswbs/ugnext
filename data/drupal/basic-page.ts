@@ -191,12 +191,12 @@ export class BasicPageNode extends ContentNode {
   }
 
   /**
-   * Paths of every published basic page, cached for days and tagged `sitemap`.
+   * Paths of every published basic page, cached for days and tagged `NodePagePaths`.
    */
   static async getAllPaths() {
     "use cache";
     cacheLife("days");
-    cacheTag("sitemap");
+    cacheTag(`${BasicPageNode.typename}-Paths`);
 
     const client = getClient();
     const pathQuery = gql(/* gql */ `
@@ -215,7 +215,7 @@ export class BasicPageNode extends ContentNode {
       }
     `);
 
-    return ContentNode.collectViewPaths(async (page) => {
+    return ContentNode.collectPaths(async (page) => {
       const { data, error } = await client.query({ query: pathQuery, variables: { page } });
 
       if (error) {

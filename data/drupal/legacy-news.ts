@@ -180,7 +180,7 @@ export class LegacyNewsNode extends ContentNode {
   static async getAllPaths() {
     "use cache";
     cacheLife("days");
-    cacheTag("sitemap");
+    cacheTag(`${LegacyNewsNode.typename}-Paths`);
 
     const client = getClient();
     const pathQuery = gql(/* gql */ `
@@ -199,7 +199,7 @@ export class LegacyNewsNode extends ContentNode {
       }
     `);
 
-    return ContentNode.collectViewPaths(async (page) => {
+    return ContentNode.collectPaths(async (page) => {
       const { data, error } = await client.query({ query: pathQuery, variables: { page } });
 
       if (error) {
