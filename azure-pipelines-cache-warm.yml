@@ -5,19 +5,20 @@
 #
 # Can also be run manually from Azure DevOps (Run pipeline), using the parameters below.
 
-trigger: none
+trigger:
+  - main
 pr: none
 
-resources:
-  webhooks:
-    - webhook: NetlifyDeploySucceeded # Must match the WebHook Name on the service connection
-      connection: netlify-deploy-succeeded # Name of the Incoming WebHook service connection
-      filters:
-        # Only warm production deploys, not branch deploys or deploy previews.
-        - path: context
-          value: production
-        - path: state
-          value: ready
+# resources:
+#   webhooks:
+#     - webhook: NetlifyDeploySucceeded # Must match the WebHook Name on the service connection
+#       connection: netlify-deploy-succeeded # Name of the Incoming WebHook service connection
+#       filters:
+#         # Only warm production deploys, not branch deploys or deploy previews.
+#         - path: context
+#           value: production
+#         - path: state
+#           value: ready
 
 parameters:
   - name: baseUrl
