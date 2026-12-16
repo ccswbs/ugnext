@@ -1,24 +1,16 @@
 # Warms Netlify's cache after each successful production deploy.
 #
-# Triggered by Netlify's "Deploy succeeded" outgoing webhook through an Azure DevOps
-# "Incoming WebHook" service connection. Setup steps: docs/cache-warming.md
+# Triggered by commites to main branch
 #
 # Can also be run manually from Azure DevOps (Run pipeline), using the parameters below.
 
 trigger:
-  - main
-pr: none
+  batch: true
+  branches:
+    include:
+    - main
 
-# resources:
-#   webhooks:
-#     - webhook: NetlifyDeploySucceeded # Must match the WebHook Name on the service connection
-#       connection: netlify-deploy-succeeded # Name of the Incoming WebHook service connection
-#       filters:
-#         # Only warm production deploys, not branch deploys or deploy previews.
-#         - path: context
-#           value: production
-#         - path: state
-#           value: ready
+pr: none
 
 parameters:
   - name: baseUrl
@@ -30,16 +22,12 @@ parameters:
     type: number
     default: 0
 
-variables:
+# variables:
   # Optional overrides. Define these in the pipeline's Variables UI to tune without editing this file.
   # WARM_CONCURRENCY: 2
   # WARM_DELAY_MS: 1000
   # WARM_TIMEOUT_MS: 60000
   # WARM_RETRIES: 2
-  - name: NETLIFY_SSL_URL
-    value: ${{ parameters.NetlifyDeploySucceeded.ssl_url }}
-  - name: NETLIFY_COMMIT
-    value: ${{ parameters.NetlifyDeploySucceeded.commit_ref }}
 
 pool:
   vmImage: ubuntu-latest
@@ -66,13 +54,10 @@ jobs:
             export WARM_BASE_URL="${{ parameters.baseUrl }}"
           elif [ -n "${WARM_BASE_URL:-}" ]; then
             : # Pipeline variable override
-          elif [ -n "${NETLIFY_SSL_URL:-}" ]; then
-            export WARM_BASE_URL="$NETLIFY_SSL_URL"
           else
             export WARM_BASE_URL="https://www.uoguelph.ca"
           fi
 
-          echo "Deploy commit: ${NETLIFY_COMMIT:-n/a}"
           echo "Warming: $WARM_BASE_URL"
 
           # Give Netlify a moment to finish propagating the new deploy.
