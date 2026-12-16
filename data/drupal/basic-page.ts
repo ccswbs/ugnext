@@ -168,7 +168,7 @@ export class BasicPageNode extends ContentNode {
       return [];
     }
 
-    const breadcrumbs = await getRouteBreadcrumbs(page.path, page.primaryNavigation?.menuName ?? undefined);
+    const breadcrumbs = await getRouteBreadcrumbs(page.path, page.primaryNavigation?.menuName ?? undefined, page);
     return (breadcrumbs ?? []).map((breadcrumb) => ({ title: breadcrumb.title ?? "", url: breadcrumb.url }));
   }
 

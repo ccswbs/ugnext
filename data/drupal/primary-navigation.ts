@@ -1,5 +1,7 @@
 import { gql } from "@/lib/graphql";
 import { handleGraphQLError, query } from "@/lib/apollo";
+import { cacheTag } from "next/cache";
+import { ContentNode } from "@/data/drupal/nodes/content-node";
 import { drupal } from "@/lib/drupal";
 import { showUnpublishedContent } from "@/lib/show-unpublished-content";
 import { parse, type LinksetInterface } from "@drupal/linkset";
@@ -23,7 +25,14 @@ export const MENU_FRAGMENT = gql(/* gql */ `
   }
 `);
 
+/**
+ * A primary navigation term by id. Cached on its own, so pages sharing a primary navigation fetch it once, and tagged
+ * with the term's tag (e.g. `TermPrimaryNavigation-5`).
+ */
 export async function getPrimaryNavigation(id: string) {
+  "use cache";
+  cacheTag(ContentNode.getEntityCacheTag("TermPrimaryNavigation", id));
+
   const { data, error } = await query({
     query: gql(/* gql */ `
       query PrimaryNavigationByID($id: ID!) {
@@ -77,10 +86,26 @@ export async function getMenuLinkByURI(link_uri: string, menu_name: string) {
   return data.menuLinkContent?.results;
 }
 
+/**
+ * The menu for a primary navigation, or `null` if it has none.
+ */
 export async function getMenuByPrimaryNavigation(primaryNavigation?: NavigationFragment | null) {
   if (!primaryNavigation || !primaryNavigation?.menuName || primaryNavigation.menuName === "no-menu") {
     return null;
   }
+
+  return getMenu(primaryNavigation.menuName, primaryNavigation.id);
+}
+
+/**
+ * Cached menu lookup for `getMenuByPrimaryNavigation`. Cached on its own rather than only inside each page's cache
+ * entry, so rendering many pages that share a menu (e.g. when warming the cache) fetches it once instead of once per
+ * page. Tagged with the primary navigation's tag (e.g. `TermPrimaryNavigation-5`), which pages using the menu carry too,
+ * and a tag for the menu itself (e.g. `Menu-main`).
+ */
+async function getMenu(menuName: string, primaryNavigationId: string) {
+  "use cache";
+  cacheTag(ContentNode.getEntityCacheTag("TermPrimaryNavigation", primaryNavigationId), `Menu-${menuName}`);
 
   const { data, error } = await query({
     query: gql(/* gql */ `
@@ -92,7 +117,7 @@ export async function getMenuByPrimaryNavigation(primaryNavigation?: NavigationF
     `),
     variables: {
       // @ts-ignore
-      name: primaryNavigation.menuName.toUpperCase().replaceAll(/-+/g, "_"),
+      name: menuName.toUpperCase().replaceAll(/-+/g, "_"),
     },
   });
 

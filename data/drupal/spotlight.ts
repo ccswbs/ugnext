@@ -329,23 +329,24 @@ async function getSpotlightCardById(id: string): Promise<SpotlightCard | null> {
 }
 
 /**
- * The home page spotlights: the rank 1 hero and up to four cards. 
+ * The home page spotlights: the rank 1 hero and up to four cards.
  * Currently uncached due to Cache Components not supporting static exports yet
  */
 export async function getSpotlights() {
-
   if (process.env.USE_TESTING_DATA) {
     return getTestSpotlights();
   }
 
   const { hero, cards } = await getSpotlightIds();
 
+  // Fetch the hero and the cards at the same time, rather than the hero first.
+  const [heroData, cardsData] = await Promise.all([
+    hero ? getSpotlightHeroById(hero.id) : null,
+    Promise.all(cards.map((card) => getSpotlightCardById(card.id))),
+  ]);
+
   return {
-    hero: hero ? await getSpotlightHeroById(hero.id) : null,
-    cards: await Promise.all(
-      cards.map((card) => {
-        return getSpotlightCardById(card.id);
-      })
-    ),
+    hero: heroData,
+    cards: cardsData,
   } as Spotlights;
 }

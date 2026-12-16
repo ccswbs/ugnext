@@ -92,18 +92,6 @@ const ROUTE_INTERNAL_FRAGMENT = gql(/* gql */ `
         uuid
         id
         title
-        metatag {
-          __typename
-          ...MetaProperty
-        }
-        image: hero {
-          image {
-            alt
-            variations(styles: OPENGRAPH_IMAGE) {
-              url
-            }
-          }
-        }
       }
       ... on TermPrimaryNavigation {
         uuid
@@ -280,11 +268,38 @@ function filterBreadcrumbs(breadcrumbs: Link[], currentPage: { title: string }) 
   return breadcrumbPath;
 }
 
+/**
+ * Menu-based breadcrumbs for a path, within a primary navigation's menu.
+ *
+ * Pass the page's `entity` (its node id and path) when it's known, so the checks for whether the page is in the menu
+ * run in the same request as the breadcrumbs, instead of one after another afterwards.
+ */
 // Route assumes we are using Menu-generated Breadcrumbs instead of Path-based Breadcrumbs
-export async function getRouteBreadcrumbs(url: string, primary_navigation: string | undefined) {
+export async function getRouteBreadcrumbs(
+  url: string,
+  primary_navigation: string | undefined,
+  entity?: { id: string; path?: string | null }
+) {
   const client = getClient();
   const breadcrumbsQuery = gql(/* gql */ `
-    query RouteBreadcrumbs($path: String!, $revision: ID = "current") {
+    query RouteBreadcrumbs(
+      $path: String!
+      $revision: ID = "current"
+      $checkMenu: Boolean = false
+      $menuName: String!
+      $nodeUri: String!
+      $pathUri: String!
+    ) {
+      menuLinkByNode: menuLinkContent(filter: { link__uri: $nodeUri, menu_name: $menuName }) @include(if: $checkMenu) {
+        results {
+          id
+        }
+      }
+      menuLinkByPath: menuLinkContent(filter: { link__uri: $pathUri, menu_name: $menuName }) @include(if: $checkMenu) {
+        results {
+          id
+        }
+      }
       route(path: $path, revision: $revision) {
         __typename
         ... on RouteInternal {
@@ -351,6 +366,10 @@ export async function getRouteBreadcrumbs(url: string, primary_navigation: strin
     variables: {
       path: url,
       revision: (await showUnpublishedContent()) ? "latest" : "current",
+      checkMenu: Boolean(primary_navigation && entity),
+      menuName: primary_navigation ?? "",
+      nodeUri: entity?.id ? `node/${entity.id}` : "",
+      pathUri: entity?.path ?? "",
     },
   });
 
@@ -387,11 +406,12 @@ export async function getRouteBreadcrumbs(url: string, primary_navigation: strin
 
         /* ---- Handle pages that are NOT in the menu --- */
         // If page NOT in menu, return [Primary Nav Home > currentPage]
-        const isPageInMenu = await checkIsEntityInMenu(
-          data.route.entity.id,
-          data.route.entity.path,
-          primary_navigation
-        );
+        // The menu checks ran with the breadcrumbs when the caller passed the entity. Otherwise, look them up now.
+        const isPageInMenu =
+          primary_navigation && entity
+            ? (data.menuLinkByNode?.results?.length ?? 0) > 0 ||
+              (Boolean(entity.path) && (data.menuLinkByPath?.results?.length ?? 0) > 0)
+            : await checkIsEntityInMenu(data.route.entity.id, data.route.entity.path, primary_navigation);
         if (!isPageInMenu) {
           return [primaryNavigationHome];
         }
