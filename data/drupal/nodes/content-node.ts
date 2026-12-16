@@ -84,11 +84,6 @@ type MetaTag = {
   attributes?: { property?: string | null; content?: string | null };
 };
 
-type PagedPaths = {
-  nodes: { status: boolean; path?: string | null }[];
-  pageInfo: { hasNextPage: boolean; endCursor?: string | null };
-};
-
 /**
  * Base class for Drupal content node types, holding helpers the subclasses share.
  *
@@ -182,32 +177,35 @@ export abstract class ContentNode {
   }
 
   /**
-   * Walks a paginated Drupal connection and returns the paths of its published nodes.
+   * Fetches all pages of a `content` view query in parallel, returning the paths of published nodes.
    *
-   * @param fetchPage Fetches one page of nodes after `cursor`.
+   * @param fetchPage Fetches one 0-indexed page of up to 100 items, returning `total` and extracted paths.
    */
-  static async collectPaths(fetchPage: (cursor: string | null) => Promise<PagedPaths | null>) {
-    const paths: string[] = [];
-    let cursor: string | null = "";
-    let hasNextPage = true;
-
-    while (hasNextPage) {
-      const page: PagedPaths | null = await fetchPage(cursor);
-
-      if (!page || page.nodes.length === 0) {
-        break;
-      }
-
-      for (const node of page.nodes) {
-        if (node.status && typeof node.path === "string") {
-          paths.push(node.path);
-        }
-      }
-
-      cursor = page.pageInfo.endCursor ?? null;
-      hasNextPage = page.pageInfo.hasNextPage;
+  static async collectPaths(
+    fetchPage: (page: number) => Promise<{ total: number; paths: string[] } | null>,
+    concurrency = 8
+  ) {
+    const first = await fetchPage(0);
+    if (!first || first.total === 0) {
+      return first?.paths ?? [];
     }
 
-    return paths;
+    const totalPages = Math.ceil(first.total / 100);
+    const pages: string[][] = [first.paths];
+    let next = 1;
+
+    await Promise.all(
+      Array.from({ length: Math.min(concurrency, totalPages - 1) }, async () => {
+        while (next < totalPages) {
+          const pageIndex = next++;
+          const page = await fetchPage(pageIndex);
+          if (page) {
+            pages[pageIndex] = page.paths;
+          }
+        }
+      })
+    );
+
+    return pages.flat();
   }
 }

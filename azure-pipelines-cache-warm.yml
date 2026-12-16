@@ -1,0 +1,83 @@
+# Warms Netlify's cache after each successful production deploy.
+#
+# Triggered by Netlify's "Deploy succeeded" outgoing webhook through an Azure DevOps
+# "Incoming WebHook" service connection. Setup steps: docs/cache-warming.md
+#
+# Can also be run manually from Azure DevOps (Run pipeline), using the parameters below.
+
+trigger: none
+pr: none
+
+resources:
+  webhooks:
+    - webhook: NetlifyDeploySucceeded # Must match the WebHook Name on the service connection
+      connection: netlify-deploy-succeeded # Name of the Incoming WebHook service connection
+      filters:
+        # Only warm production deploys, not branch deploys or deploy previews.
+        - path: context
+          value: production
+        - path: state
+          value: ready
+
+parameters:
+  - name: baseUrl
+    displayName: Site URL to warm (leave as "auto" to use the URL from the Netlify webhook)
+    type: string
+    default: auto
+  - name: maxUrls
+    displayName: Max URLs to warm (0 = all)
+    type: number
+    default: 0
+
+variables:
+  # Optional overrides. Define these in the pipeline's Variables UI to tune without editing this file.
+  # WARM_CONCURRENCY: 2
+  # WARM_DELAY_MS: 1000
+  # WARM_TIMEOUT_MS: 60000
+  # WARM_RETRIES: 2
+  - name: NETLIFY_SSL_URL
+    value: ${{ parameters.NetlifyDeploySucceeded.ssl_url }}
+  - name: NETLIFY_COMMIT
+    value: ${{ parameters.NetlifyDeploySucceeded.commit_ref }}
+
+pool:
+  vmImage: ubuntu-latest
+
+jobs:
+  - job: WarmCache
+    displayName: Warm Netlify cache
+    # Thousands of pages at ~2 req/s with pauses takes a while.
+    timeoutInMinutes: 240
+    steps:
+      - checkout: self
+        fetchDepth: 1
+
+      - task: Npm@1
+        inputs:
+          command: "custom"
+          customCommand: "install -g bun"
+        displayName: "Install bun"
+
+      - bash: |
+          set -euo pipefail
+
+          if [ "${{ parameters.baseUrl }}" != "auto" ]; then
+            export WARM_BASE_URL="${{ parameters.baseUrl }}"
+          elif [ -n "${WARM_BASE_URL:-}" ]; then
+            : # Pipeline variable override
+          elif [ -n "${NETLIFY_SSL_URL:-}" ]; then
+            export WARM_BASE_URL="$NETLIFY_SSL_URL"
+          else
+            export WARM_BASE_URL="https://www.uoguelph.ca"
+          fi
+
+          echo "Deploy commit: ${NETLIFY_COMMIT:-n/a}"
+          echo "Warming: $WARM_BASE_URL"
+
+          # Give Netlify a moment to finish propagating the new deploy.
+          sleep 30
+
+          bun run scripts/warm-cache.ts
+        displayName: "Warm cache from sitemap"
+        env:
+          WARM_MAX_URLS: ${{ parameters.maxUrls }}
